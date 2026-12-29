@@ -425,47 +425,62 @@ export function createTangMoyaCliffTexture() {
     ctx.stroke();
   });
 
-  ctx.fillStyle = 'rgba(224, 198, 166, 0.26)';
-  ctx.fillRect(1185, 78, 595, 865);
-  carveRecessedFrame(ctx, 1185, 78, 595, 865);
-
-  ['天', '下', '大', '觀'].forEach((ch, i) => {
-    carveCalligraphyChar(ctx, ch, 1650 - i * 92, 138, 62, {
-      color: '#b22c1f',
-      font: SERIF_FONT,
-      weight: '900',
+  // Rounded tablet, two vertical title columns and an excerpt of the
+  // opening inscription. The weathered lines below are texture, not a
+  // transcription of missing characters.
+  const cx = 1512, radius = 225;
+  ctx.beginPath();
+  ctx.moveTo(cx - radius, 948);
+  ctx.lineTo(cx - radius, 279);
+  ctx.bezierCurveTo(cx - radius, 78, cx + radius, 78, cx + radius, 279);
+  ctx.lineTo(cx + radius, 948);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(47, 39, 34, 0.52)';
+  ctx.fill();
+  ctx.strokeStyle = '#5c4e38';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+  ctx.strokeStyle = '#ebc577';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const x = cx + side * (95 + 33 * i);
+      const y = 241 + i * 14;
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x - 23, y - 70, x + 25, y - 63, x + 24, y - 8);
+      ctx.bezierCurveTo(x + 24, y + 12, x - 15, y + 13, x, y - 20);
+    }
+    ctx.stroke();
+  }
+  [...'紀泰山銘'].forEach((ch, i) => {
+    carveCalligraphyChar(ctx, ch, cx + (i < 2 ? 39 : -39), 184 + (i % 2) * 63, 57, {
+      color: '#ffd067', font: SERIF_FONT, weight: '900',
     });
   });
-  ['紀', '泰', '山', '銘'].forEach((ch, i) => {
-    carveCalligraphyChar(ctx, ch, 1555 - (i % 2) * 76, 212 + Math.floor(i / 2) * 62, 54, {
-      color: '#e5b242',
-      font: SERIF_FONT,
-      weight: '900',
-    });
-  });
-
-  const sampleGlyphs = '朕宅帝位十有四載夙夜祗畏欽若天道登封泰嶽萬方咸寧乾坤交泰風雨時若永保鴻圖';
-  ctx.font = `700 17px ${SERIF_FONT}`;
-  for (let col = 0; col < 22; col++) {
-    const gx = 1752 - col * 25.5;
-    for (let row = 0; row < 29; row++) {
-      const gy = 300 + row * 21.5;
-      const ch = sampleGlyphs[(col * 13 + row * 7) % sampleGlyphs.length];
-      ctx.fillStyle = 'rgba(202, 146, 46, 0.86)';
-      ctx.fillText(ch, gx, gy);
+  const excerpt = '朕宅帝位十有四載顧惟不德懵於至道任夫難任安夫難安';
+  for (let i = 0; i < excerpt.length; i++) {
+    carveCalligraphyChar(ctx, excerpt[i], 1694 - Math.floor(i / 8) * 38, 332 + (i % 8) * 35,
+      29, { color: '#ffce60', font: SERIF_FONT, weight: '700' });
+  }
+  function wornStrokes(x, y, color) {
+    ctx.fillStyle = color;
+    for (let k = 0; k < 5; k++) {
+      ctx.fillRect(x + rng() * 9, y + k * 3.2, 5 + rng() * 11, 1 + rng() * 1.8);
+    }
+    ctx.fillRect(x + rng() * 12, y, 2.2, 11 + rng() * 8);
+    ctx.fillRect(x + 14, y + 4, 2, rng() * 14);
+  }
+  for (let col = 0; col < 13; col++) {
+    for (let row = 0; row < 27; row++) {
+      if ((col < 4 && row < 12) || rng() < 0.07) continue;
+      wornStrokes(1692 - col * 32, 311 + row * 23, 'rgba(253, 198, 81, 0.88)');
     }
   }
 
   ['壁', '立', '萬', '仞'].forEach((ch, i) => {
     carveCalligraphyChar(ctx, ch, 1218, 175 + i * 96, 84, {
-      color: '#b6251a',
-      font: SERIF_FONT,
-      weight: '900',
-    });
-  });
-
-  ['天', '地', '同', '攸'].forEach((ch, i) => {
-    carveCalligraphyChar(ctx, ch, 1218, 615 + i * 62, 52, {
       color: '#b6251a',
       font: SERIF_FONT,
       weight: '900',
@@ -494,9 +509,7 @@ export function createTangMoyaCliffTexture() {
   carveCalligraphyChar(ctx, '峯', 495, 580, 68, { color: '#b4251a', font: CALLIGRAPHY_FONT });
   for (let col = 0; col < 7; col++) {
     for (let row = 0; row < 13; row++) {
-      const ch = sampleGlyphs[(col * 5 + row * 3) % sampleGlyphs.length];
-      ctx.fillStyle = 'rgba(72, 58, 52, 0.72)';
-      ctx.fillText(ch, 635 - col * 28, 650 + row * 20);
+      wornStrokes(628 - col * 28, 644 + row * 21, 'rgba(72, 58, 52, 0.66)');
     }
   }
 

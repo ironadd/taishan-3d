@@ -45,10 +45,8 @@ export function createFacetedRockGeometry(seed = 1, detail = 3, flatness = 0.85)
     pos.setXYZ(i, v.x, v.y, v.z);
   }
 
-  const crispGeo = geo.toNonIndexed();
-  crispGeo.computeVertexNormals();
-  geo.dispose();
-  return crispGeo;
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -94,7 +92,7 @@ function createInscribedMonolithGeometry(width, height, depth, seed = 77) {
 }
 
 /**
- * 构建整座泰山的块状花岗岩奇石群与五大名石摩崖地标（零悬空、零穿殿！）
+ * 构建岱顶一带的块状花岗岩奇石群与五大名石摩崖地标
  */
 export function createTaishanRocksAndMonoliths(sharedTextures) {
   const group = new THREE.Group();
@@ -109,9 +107,6 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
     metalness: 0.03,
   });
 
-  // =========================================================================
-  // 一、 全山山脊与岩顶出露奇石（严密避开全部建筑开挖区、步道与摄影视廊！）
-  // =========================================================================
   const variants = [
     createFacetedRockGeometry(101, 2, 0.88),
     createFacetedRockGeometry(205, 2, 0.84),
@@ -129,7 +124,7 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
 
     const embedX = x - nrm.x * sx * 0.42;
     const embedZ = z - nrm.z * sz * 0.42;
-    if (getClearanceFromPathsAndPlazas(embedX, embedZ) < minClear * 0.8) return;
+    if (getClearanceFromPathsAndPlazas(embedX, embedZ) < Math.max(minClear, sx, sz)) return;
 
     const gy = getTerrainHeight(embedX, embedZ);
     const embedY = gy - sy * (0.30 + slope * 0.42);
@@ -141,7 +136,6 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
     });
   };
 
-  // 1) 玉皇顶底座外围攒簇花岗岩莲台石群（严格置于城台外缘 rad >= 17.5m，绝不穿入极顶院墙！）
   for (let i = 0; i < 85; i++) {
     const ang = rng() * Math.PI * 2;
     const rad = 17.5 + rng() * 14.5;
@@ -218,10 +212,10 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
     roughness: 0.82,
   });
   const leftStone = new THREE.Mesh(
-    createInscribedMonolithGeometry(1.62, 4.38, 1.48, 1907),
+    createInscribedMonolithGeometry(2.45, 4.55, 2.1, 1907),
     [baseRockMat, baseRockMat, baseRockMat, baseRockMat, wuyueFrontMat, baseRockMat]
   );
-  leftStone.position.set(-0.86, 2.05, 0);
+  leftStone.position.set(-1.02, 2.12, 0);
   leftStone.castShadow = true;
   leftStone.receiveShadow = true;
   wuyueGroup.add(leftStone);
@@ -233,21 +227,21 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
     roughness: 0.82,
   });
   const rightStone = new THREE.Mesh(
-    createInscribedMonolithGeometry(1.48, 4.18, 1.44, 1908),
+    createInscribedMonolithGeometry(1.78, 3.84, 1.87, 1908),
     [baseRockMat, baseRockMat, baseRockMat, baseRockMat, angtouFrontMat, baseRockMat]
   );
-  rightStone.position.set(0.77, 1.95, -0.04);
+  rightStone.position.set(1.06, 1.79, -0.08);
   rightStone.rotation.z = -0.025;
   rightStone.castShadow = true;
   rightStone.receiveShadow = true;
   wuyueGroup.add(rightStone);
 
   const baseCluster = [
-    [-2.1, 0.75, -0.35, 1.35, 1.3, 1.2],
-    [2.05, 0.9, -0.4, 1.4, 1.5, 1.25],
+    [-2.57, 1.18, -0.52, 1.57, 2.06, 1.6],
+    [2.33, 0.76, -0.6, 1.7, 1.6, 1.6],
     [0.0, 1.25, -1.35, 2.5, 2.0, 1.4],
-    [-0.8, 0.12, 1.35, 1.15, 0.28, 0.85],
-    [0.6, 0.10, 1.45, 1.25, 0.26, 0.9],
+    [-0.8, 0.01, 1.35, 1.15, 0.4, 0.85],
+    [0.6, 0.02, 1.45, 1.25, 0.38, 0.9],
   ];
   baseCluster.forEach(([rx, ry, rz, sx, sy, sz], idx) => {
     const m = new THREE.Mesh(variants[idx % 3], baseRockMat);
@@ -317,7 +311,7 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
   });
 
   const cliffW = 21.0;
-  const cliffH = 12.6;
+  const cliffH = 15.3;
   const cliffD = 7.5;
   const moyaCliff = new THREE.Mesh(
     createInscribedMonolithGeometry(cliffW, cliffH, cliffD, 7260),
@@ -333,10 +327,10 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
     [-14.2, 2.8, 1.2, 3.6, 4.6, 4.0],
     [11.6, 5.2, -0.4, 4.8, 7.8, 5.4],
     [14.5, 3.0, 1.0, 3.8, 4.8, 4.2],
-    [-7.5, 11.8, -1.8, 4.6, 3.2, 4.2],
-    [-1.8, 12.6, -2.0, 5.2, 3.6, 4.6],
-    [4.8, 12.2, -1.8, 4.8, 3.4, 4.4],
-    [9.5, 11.2, -1.5, 4.0, 3.0, 4.0],
+    [-7.5, 13.6, -1.8, 4.6, 3.2, 4.2],
+    [-1.8, 14.3, -2.0, 5.2, 3.6, 4.6],
+    [4.8, 14.1, -1.8, 4.8, 3.4, 4.4],
+    [9.5, 13.2, -1.5, 4.0, 3.0, 4.0],
     [0.0, 7.5, -5.5, 13.5, 9.5, 6.0],
   ];
   cragFrame.forEach(([cx, cy, cz, sx, sy, sz], i) => {
@@ -349,7 +343,6 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
     moyaGroup.add(rMesh);
   });
 
-  // 6.0m 厚实心花岗岩瞻仰石坪（顶面 y = 167.05m，高于开挖地面 0.63m，零绿草穿透！）
   const plazaSlabMat = new THREE.MeshStandardMaterial({
     map: sharedTextures.ashlar.map,
     bumpMap: sharedTextures.ashlar.bumpMap,
@@ -375,8 +368,9 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
   moyaGroup.add(lowWall);
 
   // 广场南缘临崖护栏
-  const southGuard = new THREE.Mesh(new THREE.BoxGeometry(22.4, 0.88, 0.36), plazaSlabMat);
-  southGuard.position.set(-1.5, 0.48, 16.8);
+  // Keep the south-west approach from the Sky Street open.
+  const southGuard = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.88, 0.38), lowWall.material);
+  southGuard.position.set(7.0, 0.48, 16.5);
   moyaGroup.add(southGuard);
 
   group.add(moyaGroup);
@@ -449,12 +443,10 @@ export function createTaishanRocksAndMonoliths(sharedTextures) {
   rightPillar.receiveShadow = true;
   bridgeGroup.add(rightPillar);
 
-  // 凌空卡在两崖绝壁之间的三块太古花岗岩巨石（复刻实景图 wiki_8.jpg！）
   const chockStones = [
-    { pos: [-4.6, 0.8, 0.0], scale: [3.2, 2.5, 2.8], rot: [0.08, 0.18, 0.32] },
-    { pos: [0.0, 1.45, 0.1], scale: [3.0, 2.9, 2.7], rot: [-0.05, -0.14, -0.36] },
-    { pos: [4.6, 2.15, -0.1], scale: [3.3, 2.6, 2.9], rot: [0.04, 0.22, 0.26] },
-    { pos: [-3.2, -1.6, 0.1], scale: [1.3, 2.1, 1.9], rot: [0, 0.1, -0.25] },
+    { pos: [-4.6, 0.8, 0.0], scale: [3.85, 2.15, 2.4], rot: [0.08, 0.18, 0.32] },
+    { pos: [0.0, 1.45, 0.1], scale: [3.15, 2.25, 2.2], rot: [-0.05, -0.14, -0.36] },
+    { pos: [4.6, 2.15, -0.1], scale: [3.85, 2.16, 2.58], rot: [0.04, 0.22, 0.26] },
   ];
   chockStones.forEach((s, i) => {
     const m = new THREE.Mesh(variants[i % 3], baseRockMat);

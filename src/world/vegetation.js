@@ -40,7 +40,7 @@ function mergeGeos(geos) {
 
 function buildTwistedLimb(points, rStart, rEnd, radialSegs = 6) {
   const curve = new THREE.CatmullRomCurve3(points);
-  const segs = Math.max(5, points.length * 3);
+  const segs = rStart > 0.28 ? 12 : 5;
   const frames = curve.computeFrenetFrames(segs, false);
 
   const positions = [];
@@ -99,7 +99,7 @@ function buildTwistedLimb(points, rStart, rEnd, radialSegs = 6) {
 /**
  * 构建多簇交叠、带真实松针 UV 展开与凹凸轮廓的泰山松云片团簇
  */
-function buildPineCloudCluster(cx, cy, cz, rx, ry, rz, seed = 1) {
+function buildPineCloudCluster(cx, cy, cz, rx, ry, rz, seed = 1, detailed = false) {
   const rng = createSeededRandom(seed);
   const subGeos = [];
 
@@ -110,8 +110,8 @@ function buildPineCloudCluster(cx, cy, cz, rx, ry, rz, seed = 1) {
     [rx * 0.42, -0.04, (rng() - 0.5) * rz * 0.4, 0.68, 0.82, 0.68],
   ];
 
-  lobes.forEach(([ox, oy, oz, sx, sy, sz], idx) => {
-    const geo = new THREE.IcosahedronGeometry(1.0, 2);
+  lobes.slice(0, detailed ? 3 : 2).forEach(([ox, oy, oz, sx, sy, sz], idx) => {
+    const geo = new THREE.IcosahedronGeometry(1.0, detailed ? 2 : 0);
     const pos = geo.attributes.position;
     const nrm = geo.attributes.normal;
     const uv = geo.attributes.uv;
@@ -169,10 +169,10 @@ function createTaishanPinePrototype({
   trunkParts.push(buildTwistedLimb([p0, p1, p2, p3], baseR, baseR * 0.28, 7));
 
   padParts.push(
-    buildPineCloudCluster(p3.x, p3.y + 0.12, p3.z, 1.55 * spread, 0.52, 1.48 * spread, seed + 1)
+    buildPineCloudCluster(p3.x, p3.y + 0.12, p3.z, 1.55 * spread, 0.52, 1.48 * spread, seed + 1, isWelcomingPine)
   );
 
-  const numBranches = isWelcomingPine ? 6 : 4;
+  const numBranches = isWelcomingPine ? 6 : 3;
   for (let b = 0; b < numBranches; b++) {
     const tAttach = 0.42 + (b / numBranches) * 0.5;
     const origin = new THREE.Vector3().lerpVectors(p1, p3, tAttach);
@@ -205,15 +205,27 @@ function createTaishanPinePrototype({
 
     const padR = (isWelcomingPine && b === 0 ? 1.95 : 1.15 + rng() * 0.38) * spread;
     padParts.push(
-      buildPineCloudCluster(tip.x, tip.y + 0.1, tip.z, padR, 0.46, padR * 0.9, seed + b * 13)
+      buildPineCloudCluster(tip.x, tip.y + 0.1, tip.z, padR, 0.46, padR * 0.9, seed + b * 13, isWelcomingPine)
     );
     padParts.push(
-      buildPineCloudCluster(mid.x, mid.y + 0.28, mid.z, padR * 0.68, 0.40, padR * 0.65, seed + b * 29)
+      buildPineCloudCluster(mid.x, mid.y + 0.28, mid.z, padR * 0.68, 0.40, padR * 0.65, seed + b * 29, isWelcomingPine)
     );
   }
 
+  // Use a closed, tapered trunk for contacts. Fine branches and foliage
+  // stay visual, so a wind animation cannot trap a walker.
+  const trunkGeo = mergeGeos(trunkParts);
+  const collider = new THREE.CylinderGeometry(baseR * 0.35, baseR, height + 0.9, 6);
+  collider.translate(0, (height - 0.9) / 2, 0);
+  const points = collider.attributes.position;
+  for (let i = 0; i < points.count; i++) {
+    const t = (points.getY(i) + 0.9) / (height + 0.9);
+    points.setX(i, points.getX(i) + leanX * t);
+    points.setZ(i, points.getZ(i) + leanZ * t);
+  }
+  trunkGeo.userData.collider = collider;
   return {
-    trunkGeo: mergeGeos(trunkParts),
+    trunkGeo,
     foliageGeo: mergeGeos(padParts),
   };
 }
@@ -241,6 +253,7 @@ export function createTaishanVegetation(sunUniforms, sharedTextures) {
     metalness: 0.02,
   });
 
+  pineFoliageMat.userData.decorative = true;
   pineFoliageMat.customProgramCacheKey = () => 'taishan-pine-foliage-v2';
   pineFoliageMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = sunUniforms.uTime;
@@ -310,9 +323,8 @@ export function createTaishanVegetation(sunUniforms, sharedTextures) {
     isWelcomingPine: true,
   });
 
-  // 1) 十八盘迎客松：扎根升仙坊 (-2.5, 84, 140) 东侧岩壁 (5.6, z=137.5)，苍劲探臂而不挡阶
   const welcomeGroup = new THREE.Group();
-  const wpX = 5.6, wpZ = 137.5;
+  const wpX = 7.8, wpZ = 134.5;
   welcomeGroup.position.set(wpX, getTerrainHeight(wpX, wpZ), wpZ);
   const wpTrunk = new THREE.Mesh(welcomeProto.trunkGeo, barkMat);
   wpTrunk.castShadow = true;
@@ -322,7 +334,7 @@ export function createTaishanVegetation(sunUniforms, sharedTextures) {
   welcomeGroup.add(wpTrunk, wpFoliage);
   group.add(welcomeGroup);
 
-  // 2) 五岳独尊伴生苍松：置于奇石左后方山石上 (40.5, -65.2)，衬景而不遮挡半个字！
+  // 五岳独尊石刻后方的松树
   const wuyuePineGroup = new THREE.Group();
   const wypX = 40.5, wypZ = -65.2;
   wuyuePineGroup.position.set(wypX, getTerrainHeight(wypX, wypZ), wypZ);
@@ -336,13 +348,12 @@ export function createTaishanVegetation(sunUniforms, sharedTextures) {
   wuyuePineGroup.add(wypTrunk, wypFol);
   group.add(wuyuePineGroup);
 
-  // 3) 大观峰唐摩崖两侧崖肩点景奇松（复刻实景图 zh_14.jpg 削壁苍松意境）
   [
-    { x: 15.8, y: 174.2, z: -34.5, ry: 0.4, sc: 0.82 },
-    { x: 43.2, y: 174.8, z: -31.5, ry: 2.6, sc: 0.86 },
+    { x: 13.4, z: -41.8, ry: 0.4, sc: 0.82 },
+    { x: 46.4, z: -34.5, ry: 2.6, sc: 0.86 },
   ].forEach((cfg) => {
     const g = new THREE.Group();
-    g.position.set(cfg.x, cfg.y, cfg.z);
+    g.position.set(cfg.x, getTerrainHeight(cfg.x, cfg.z) - 0.25, cfg.z);
     g.rotation.y = cfg.ry;
     g.scale.setScalar(cfg.sc);
     const t = new THREE.Mesh(welcomeProto.trunkGeo, barkMat);
@@ -353,9 +364,6 @@ export function createTaishanVegetation(sunUniforms, sharedTextures) {
     group.add(g);
   });
 
-  // =========================================================================
-  // 二、 全山 1700+ 株高山油松集群（严禁遮挡步道、广场与观日视线！）
-  // =========================================================================
   const variants = [
     createTaishanPinePrototype({ seed: 101, height: 5.4, leanX: 0.85, leanZ: -0.3, spread: 0.92 }),
     createTaishanPinePrototype({ seed: 202, height: 6.1, leanX: -0.65, leanZ: 0.55, spread: 1.0 }),
@@ -365,7 +373,6 @@ export function createTaishanVegetation(sunUniforms, sharedTextures) {
   const lists = [[], [], []];
   const rng = createSeededRandom(202606);
 
-  // 1) 十八盘两侧深谷苍松（复刻实景图 zh_11.jpg 满谷松涛夹白石天梯！）
   for (let i = 0; i < 620; i++) {
     const z = 54 + rng() * 155;
     const axisX = -6.0 * Math.min(1, Math.max(0, (z - 56) / 150));

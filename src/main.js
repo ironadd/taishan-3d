@@ -7,10 +7,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import {
   SCENIC_SPOTS,
+  WALK_STARTS,
   PILGRIMAGE_TOUR_KEYFRAMES,
   worldYToAltitude,
 } from './world/blueprint.js';
-import { createTaishanTerrain, getWalkableSurfaceHeight } from './world/terrain.js';
+import { EYE, createNavigation } from './world/navigation.js';
+import { batchArchitecture } from './world/batching.js';
+import { createTaishanTerrain } from './world/terrain.js';
 import {
   createGraniteTextures,
   createAshlarStoneTextures,
@@ -67,7 +70,7 @@ async function bootstrap() {
   const camera = new THREE.PerspectiveCamera(
     computeAdaptiveFov(initAspect),
     initAspect,
-    0.5,
+    0.12,
     5200
   );
   camera.position.set(...SCENIC_SPOTS.overview.camPos);
@@ -76,9 +79,10 @@ async function bootstrap() {
     antialias: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.matchMedia('(pointer: coarse)').matches ? 1.4 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.14;
@@ -99,7 +103,7 @@ async function bootstrap() {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
-  controls.maxPolarAngle = Math.PI * 0.492;
+  controls.maxPolarAngle = Math.PI * 0.80;
   controls.minDistance = 4.5;
   controls.maxDistance = 680;
   controls.target.set(...SCENIC_SPOTS.overview.target);
@@ -140,7 +144,7 @@ async function bootstrap() {
   scene.add(fillLight);
 
   // =========================================================================
-  // 3. 分阶段构建整座泰山三维景观
+  // 3. 分阶段构建岱顶一带三维景观
   // =========================================================================
   setProgress(30, '正在隆起太古斷塊山體與飛龍巖、翔鳳嶺…');
   await nextFrame();
@@ -175,6 +179,8 @@ async function bootstrap() {
   await nextFrame();
   const vegGroup = createTaishanVegetation(sunUniforms, sharedTextures);
   scene.add(vegGroup);
+  const nav = createNavigation(terrainMesh, archSystem.group, rocksGroup, vegGroup);
+  batchArchitecture(archSystem.group);
 
   setProgress(98, '正在匯聚東海雲海玉盤與旭日霞光…');
   await nextFrame();
@@ -199,12 +205,14 @@ async function bootstrap() {
       '申時哺時', '酉時日入', '戌時黃昏', '亥時人定',
     ];
     const idx = Math.floor(((h + 1) % 24) / 2);
-    const hh = String(Math.floor(h) % 24).padStart(2, '0');
-    const mm = String(Math.floor((h % 1) * 60)).padStart(2, '0');
+    const minutes = Math.round(h * 60);
+    const hh = String(Math.floor(minutes / 60) % 24).padStart(2, '0');
+    const mm = String(minutes % 60).padStart(2, '0');
     return `${hh}:${mm} · ${names[idx]}`;
   }
 
   function updateEnvironmentFromHour() {
+    renderer.shadowMap.needsUpdate = true;
     const h = envState.hour;
     const phase = ((h - 6.0) / 24.0) * Math.PI * 2.0;
     const sunElev = Math.sin(phase) * 0.84;
@@ -247,8 +255,8 @@ async function bootstrap() {
       lerp(0.09, 0.27, dayAmt),
       lerp(0.12, 0.24, dayAmt)
     );
-    hemiLight.intensity = lerp(0.55, 1.08, dayAmt);
-    fillLight.intensity = lerp(0.32, 0.88, dayAmt);
+    hemiLight.intensity = lerp(0.55, 1.08, dayAmt) + dawnGlow * 0.52;
+    fillLight.intensity = lerp(0.32, 0.88, dayAmt) + dawnGlow * 0.4;
 
     const fogNight = new THREE.Color(0x0d1526);
     const fogDawn = new THREE.Color(0xcf9372);
@@ -285,9 +293,8 @@ async function bootstrap() {
   let tourProgress = 0;
   let walkActive = false;
 
-  const tourCamCurve = new THREE.CatmullRomCurve3(
-    PILGRIMAGE_TOUR_KEYFRAMES.map((k) => new THREE.Vector3(...k.pos))
-  );
+  const tourFlights = PILGRIMAGE_TOUR_KEYFRAMES.slice(1).map((key, i) =>
+    nav.flight(new THREE.Vector3(...PILGRIMAGE_TOUR_KEYFRAMES[i].pos), new THREE.Vector3(...key.pos)));
   const tourLookCurve = new THREE.CatmullRomCurve3(
     PILGRIMAGE_TOUR_KEYFRAMES.map((k) => new THREE.Vector3(...k.look))
   );
@@ -334,14 +341,12 @@ async function bootstrap() {
 
     const startPos = camera.position.clone();
     const endPos = new THREE.Vector3(...spot.camPos);
-    const dist = startPos.distanceTo(endPos);
 
     flyAnim = {
       elapsed: 0,
       duration,
-      startPos,
+      path: nav.flight(startPos, endPos),
       endPos,
-      arcLift: Math.min(32.0, dist * 0.14), // 优雅微拱飞行轨迹，轻松跨越山脊绝不擦碰！
       startTarget: controls.target.clone(),
       endTarget: new THREE.Vector3(...spot.target),
     };
@@ -360,9 +365,11 @@ async function bootstrap() {
 
   function setWalkMode(active) {
     walkActive = active;
+    document.body.classList.toggle('walking', active);
     const btnWalk = document.getElementById('btn-walk');
     const walkHint = document.getElementById('walk-hint');
     btnWalk.classList.toggle('active', active);
+    btnWalk.setAttribute('aria-pressed', String(active));
     document.getElementById('walk-label').textContent = active ? '退出徒步' : '徒步漫遊';
     walkHint.classList.toggle('hidden', !active);
 
@@ -375,21 +382,17 @@ async function bootstrap() {
       flyAnim = null;
       controls.enabled = false;
 
-      const groundH = getWalkableSurfaceHeight(camera.position.x, camera.position.z);
-      if (camera.position.y - groundH > 18 || currentSpotId === 'overview') {
-        camera.position.set(-4.2, getWalkableSurfaceHeight(-4.2, 168) + 1.78, 168);
-        walkState.yaw = -0.04;
-        walkState.pitch = 0.34;
-        updateSpotCardUI('shibapan');
-      } else {
-        const lookDir = new THREE.Vector3().subVectors(controls.target, camera.position).normalize();
-        walkState.yaw = Math.atan2(-lookDir.x, -lookDir.z);
-        walkState.pitch = clamp(Math.asin(lookDir.y), -1.1, 1.1);
-        camera.position.y = groundH + 1.78;
-      }
+      if (currentSpotId === 'overview') updateSpotCardUI('shibapan');
+      const [x, z, tx, tz, pitch] = WALK_STARTS[currentSpotId];
+      camera.position.set(x, nav.sample(x, z).floor + EYE, z);
+      walkState.yaw = Math.atan2(x - tx, z - tz);
+      walkState.pitch = pitch;
+      walkState.onGround = true;
+      walkState.keys = {};
       walkState.velY = 0;
     } else {
       controls.enabled = true;
+      updateSpotCardUI(currentSpotId);
       const forward = new THREE.Vector3(
         -Math.sin(walkState.yaw) * Math.cos(walkState.pitch),
         Math.sin(walkState.pitch),
@@ -400,9 +403,16 @@ async function bootstrap() {
     }
   }
 
+  window.addEventListener('blur', () => {
+    walkState.keys = {};
+    walkState.dragging = false;
+  });
   window.addEventListener('keydown', (e) => {
+    if (walkActive && ['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
+      e.preventDefault();
+    }
     walkState.keys[e.code] = true;
-    if (e.code === 'KeyH') {
+    if (e.code === 'KeyH' && !e.repeat) {
       toggleHideUI();
     } else if (e.code === 'Escape' && walkActive) {
       setWalkMode(false);
@@ -417,7 +427,9 @@ async function bootstrap() {
       flyAnim = null;
       controls.update();
     }
+    if (tourActive) stopTourAndWalk();
     if (walkActive) {
+      renderer.domElement.setPointerCapture(e.pointerId);
       walkState.dragging = true;
       walkState.lastX = e.clientX;
       walkState.lastY = e.clientY;
@@ -425,6 +437,7 @@ async function bootstrap() {
   });
   window.addEventListener('pointermove', (e) => {
     if (walkActive && walkState.dragging) {
+      if (!renderer.domElement.hasPointerCapture(e.pointerId)) return;
       const dx = e.clientX - walkState.lastX;
       const dy = e.clientY - walkState.lastY;
       walkState.lastX = e.clientX;
@@ -433,7 +446,7 @@ async function bootstrap() {
       walkState.pitch = clamp(walkState.pitch - dy * 0.0032, -1.25, 1.25);
     }
   });
-  window.addEventListener('pointerup', () => {
+  renderer.domElement.addEventListener('lostpointercapture', () => {
     walkState.dragging = false;
   });
 
@@ -474,6 +487,9 @@ async function bootstrap() {
   const projVec = new THREE.Vector3();
   function updatePOIMarkers() {
     if (!poiVisible) return;
+    const closeView = walkActive || camera.position.distanceTo(controls.target) < 125;
+    poiLayer.style.visibility = closeView ? 'hidden' : 'visible';
+    if (closeView) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
 
@@ -498,7 +514,6 @@ async function bootstrap() {
       const sx = (projVec.x * 0.5 + 0.5) * w;
       const sy = (-projVec.y * 0.5 + 0.5) * h;
 
-      // 屏幕四周及 HUD 面板区域安全淡出，彻底避免铭牌被切半或压在面板文字上！
       const edgeFade =
         smoothstep(55, 110, sx) *
         (1 - smoothstep(w - 110, w - 55, sx)) *
@@ -557,6 +572,16 @@ async function bootstrap() {
     setWalkMode(!walkActive);
   });
 
+  const pad = document.getElementById('walk-pad');
+  for (const arrow of pad.querySelectorAll('button')) {
+    const code = arrow.dataset.code;
+    arrow.addEventListener('pointerdown', event => {
+      arrow.setPointerCapture(event.pointerId);
+      walkState.keys[code] = true;
+    });
+    arrow.addEventListener('lostpointercapture', () => { walkState.keys[code] = false; });
+  }
+
   const btnPoiToggle = document.getElementById('btn-poi-toggle');
   btnPoiToggle.addEventListener('click', () => {
     poiVisible = !poiVisible;
@@ -582,9 +607,15 @@ async function bootstrap() {
 
   const panelBody = document.getElementById('panel-body');
   const btnCollapse = document.getElementById('btn-collapse-panel');
+  if (window.matchMedia('(max-width: 820px), (max-height: 560px)').matches) {
+    panelBody.classList.add('collapsed');
+    btnCollapse.textContent = '+';
+    btnCollapse.setAttribute('aria-expanded', 'false');
+  }
   btnCollapse.addEventListener('click', () => {
     const collapsed = panelBody.classList.toggle('collapsed');
     btnCollapse.textContent = collapsed ? '+' : '−';
+    btnCollapse.setAttribute('aria-expanded', String(!collapsed));
   });
 
   const sliderTime = document.getElementById('slider-time');
@@ -658,9 +689,6 @@ async function bootstrap() {
     loadingScreen.classList.add('fade-out');
   }, 150);
 
-  // =========================================================================
-  // 8. 主渲染循环（后台标签页自动休眠，零额外 GPU/CPU 消耗）
-  // =========================================================================
   const clock = new THREE.Clock();
   const moveForward = new THREE.Vector3();
   const moveRight = new THREE.Vector3();
@@ -686,11 +714,7 @@ async function bootstrap() {
         ? 4 * rawT * rawT * rawT
         : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
 
-      camera.position.lerpVectors(flyAnim.startPos, flyAnim.endPos, ease);
-      camera.position.y += Math.sin(ease * Math.PI) * flyAnim.arcLift;
-      const minFlyY = getWalkableSurfaceHeight(camera.position.x, camera.position.z) + 2.6;
-      if (camera.position.y < minFlyY) camera.position.y = minFlyY;
-
+      flyAnim.path(ease, camera.position);
       controls.target.lerpVectors(flyAnim.startTarget, flyAnim.endTarget, ease);
       camera.lookAt(controls.target);
 
@@ -701,24 +725,24 @@ async function bootstrap() {
         controls.update();
       }
     } else if (tourActive) {
-      tourProgress += delta * 0.022;
+      tourProgress += flyDelta * 0.022;
       if (tourProgress >= 1.0) {
         tourProgress = 1.0;
         tourActive = false;
         document.getElementById('btn-tour').classList.remove('active');
         document.getElementById('tour-label').textContent = '自動登岱巡禮';
       }
-      tourCamCurve.getPointAt(tourProgress, camera.position);
-      tourLookCurve.getPointAt(tourProgress, controls.target);
+      const f = tourProgress * tourFlights.length;
+      const segment = Math.min(tourFlights.length - 1, Math.floor(f));
+      const u = f - segment;
+      const time = u * u * (3 - 2 * u);
+      tourFlights[segment](time, camera.position);
+      tourLookCurve.getPoint((segment + time) / tourFlights.length, controls.target);
       camera.lookAt(controls.target);
-
-      const kfIdx = Math.min(
-        PILGRIMAGE_TOUR_KEYFRAMES.length - 1,
-        Math.floor(tourProgress * PILGRIMAGE_TOUR_KEYFRAMES.length)
-      );
-      updateSpotCardUI(PILGRIMAGE_TOUR_KEYFRAMES[kfIdx].spotId);
+      const id = PILGRIMAGE_TOUR_KEYFRAMES[Math.round(f)].spotId;
+      if (id !== currentSpotId) updateSpotCardUI(id);
     } else if (walkActive) {
-      const speed = (walkState.keys['ShiftLeft'] || walkState.keys['ShiftRight']) ? 16.5 : 8.2;
+      const speed = (walkState.keys['ShiftLeft'] || walkState.keys['ShiftRight']) ? 8.8 : 3.9;
       moveForward.set(-Math.sin(walkState.yaw), 0, -Math.cos(walkState.yaw)).normalize();
       moveRight.set(Math.cos(walkState.yaw), 0, -Math.sin(walkState.yaw)).normalize();
 
@@ -729,38 +753,28 @@ async function bootstrap() {
       if (walkState.keys['KeyA'] || walkState.keys['ArrowLeft']) { mx -= moveRight.x; mz -= moveRight.z; }
 
       const mLen = Math.hypot(mx, mz);
-      if (mLen > 0.001) {
-        camera.position.x += (mx / mLen) * speed * delta;
-        camera.position.z += (mz / mLen) * speed * delta;
-      }
-
+      const stride = mLen > 0.001 ? speed * delta / mLen : 0;
       if (walkState.keys['Space'] && walkState.onGround) {
         walkState.velY = 7.2;
         walkState.onGround = false;
       }
 
-      walkState.velY -= 19.6 * delta;
-      camera.position.y += walkState.velY * delta;
-
-      const groundY = getWalkableSurfaceHeight(camera.position.x, camera.position.z) + 1.78;
-      if (camera.position.y <= groundY) {
-        camera.position.y = groundY;
-        walkState.velY = 0;
-        walkState.onGround = true;
-      }
+      nav.walk(camera.position, walkState, mx * stride, mz * stride, delta);
 
       euler.set(walkState.pitch, walkState.yaw, 0, 'YXZ');
       camera.quaternion.setFromEuler(euler);
-      elSubtitle.textContent = `徒步登岱中 · 當前海拔約 ${worldYToAltitude(camera.position.y - 1.78)} 米`;
+      elSubtitle.textContent = `徒步登岱中 · 當前海拔約 ${worldYToAltitude(camera.position.y - EYE)} 米`;
     } else {
       controls.update();
-      const minCamY = getWalkableSurfaceHeight(camera.position.x, camera.position.z) + 2.0;
-      if (camera.position.y < minCamY) {
-        camera.position.y = minCamY;
-      }
+      const pos = camera.position;
+      const hit = nav.sample(pos.x, pos.z, pos.y - 0.4);
+      pos.y = Math.max(pos.y, hit.floor + 0.5);
+      if (hit.ceiling < pos.y + 0.28) pos.y = hit.ceiling - 0.28;
+      camera.lookAt(controls.target);
     }
 
-    atmosphere.update(elapsed, delta, envState);
+    camera.updateMatrixWorld();
+    atmosphere.update(elapsed, delta, envState, camera);
     updatePOIMarkers();
     composer.render();
   }

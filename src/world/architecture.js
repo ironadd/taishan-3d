@@ -1,151 +1,23 @@
 import * as THREE from 'three';
-import {
-  MAIN_TRAIL_POINTS,
-  BIXIA_TRAIL_POINTS,
-  RIGUAN_TRAIL_POINTS,
-} from './blueprint.js';
+import { routes, buildStairs, buildRoute } from './trails.js';
 import {
   createPlaqueTexture,
   createCoupletTexture,
   createVerticalSteleTexture,
 } from './textures.js';
 
-/**
- * 构建带真实举折凹曲面与四角飞檐起翘的中国古建歇山/庑殿屋顶组合体
- */
-function createChineseRoof({
-  width = 12,
-  depth = 8,
-  height = 3.2,
-  eaveOverhang = 1.35,
-  cornerLift = 0.65,
-  tileMat,
-  ridgeMat,
-  isGableHip = true,
-}) {
-  const roofGroup = new THREE.Group();
-  const totalW = width + eaveOverhang * 2;
-  const totalD = depth + eaveOverhang * 2;
-  const segX = 22;
-  const segZ = 18;
+import { createChineseRoof } from './roofs.js';
 
-  const geo = new THREE.BufferGeometry();
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-
-  const ridgeHalfLen = Math.max(width * 0.28, (totalW - totalD * 0.82) * 0.5);
-
-  const surfaceYAt = (x, z) => {
-    const absX = Math.abs(x);
-    const normZ = Math.abs(z) / (totalD * 0.5);
-    const dxRidge = Math.max(0, absX - ridgeHalfLen) / Math.max(0.01, totalW * 0.5 - ridgeHalfLen);
-    const r = Math.max(normZ, dxRidge);
-    let y = height * Math.pow(Math.max(0, 1.0 - r), 1.46);
-    const normX = absX / (totalW * 0.5);
-    y += cornerLift * Math.pow(normX * normZ, 1.85);
-    return { y, r };
-  };
-
-  for (let iz = 0; iz <= segZ; iz++) {
-    const vz = iz / segZ;
-    const z = (vz - 0.5) * totalD;
-    for (let ix = 0; ix <= segX; ix++) {
-      const vx = ix / segX;
-      const x = (vx - 0.5) * totalW;
-      const { y, r } = surfaceYAt(x, z);
-      positions.push(x, y, z);
-      uvs.push(vx * (totalW * 0.48), r * 2.4);
-    }
-  }
-
-  const row = segX + 1;
-  for (let iz = 0; iz < segZ; iz++) {
-    for (let ix = 0; ix < segX; ix++) {
-      const a = iz * row + ix;
-      const b = a + 1;
-      const c = a + row;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-
-  const doubleTileMat = tileMat.clone();
-  doubleTileMat.side = THREE.DoubleSide;
-  const surfaceMesh = new THREE.Mesh(geo, doubleTileMat);
-  surfaceMesh.castShadow = true;
-  surfaceMesh.receiveShadow = true;
-  roofGroup.add(surfaceMesh);
-
-  // 歇山顶平整山花博风板（采用标准三角拉伸棱柱，杜绝圆锥法线反光伪影）
-  if (isGableHip && ridgeHalfLen > 0.4) {
-    const gShape = new THREE.Shape();
-    const gw = depth * 0.28;
-    const gh = height * 0.48;
-    gShape.moveTo(-gw, 0);
-    gShape.lineTo(gw, 0);
-    gShape.lineTo(0, gh);
-    gShape.closePath();
-    const gableGeo = new THREE.ExtrudeGeometry(gShape, { depth: 0.18, bevelEnabled: false });
-    gableGeo.translate(0, 0, -0.09);
-
-    [-1, 1].forEach((dir) => {
-      const g = new THREE.Mesh(gableGeo, ridgeMat);
-      g.rotation.y = dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-      g.position.set(dir * ridgeHalfLen, height * 0.48, 0);
-      roofGroup.add(g);
-    });
-  }
-
-  // 正脊梁 + 两端吞脊鸱吻
-  const mainRidgeLen = ridgeHalfLen * 2 + 0.55;
-  const mainRidge = new THREE.Mesh(new THREE.BoxGeometry(mainRidgeLen, 0.38, 0.34), ridgeMat);
-  mainRidge.position.set(0, height + 0.12, 0);
-  mainRidge.castShadow = true;
-  roofGroup.add(mainRidge);
-
-  [-1, 1].forEach((side) => {
-    const chiwen = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.82, 0.40), ridgeMat);
-    chiwen.position.set(side * (mainRidgeLen * 0.5), height + 0.34, 0);
-    chiwen.rotation.z = -side * 0.22;
-    roofGroup.add(chiwen);
-  });
-
-  // 贴合凹曲屋面的四条垂脊曲线与仙人走兽翘角
-  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-  corners.forEach(([sx, sz]) => {
-    const curvePts = [];
-    for (let k = 0; k <= 6; k++) {
-      const t = k / 6;
-      const cx = sx * (ridgeHalfLen + (totalW * 0.5 - ridgeHalfLen) * t);
-      const cz = sz * (totalD * 0.5 * t);
-      const { y } = surfaceYAt(cx, cz);
-      curvePts.push(new THREE.Vector3(cx, y + 0.08, cz));
-    }
-    const hipCurve = new THREE.CatmullRomCurve3(curvePts);
-    const tubeGeo = new THREE.TubeGeometry(hipCurve, 8, 0.10, 6, false);
-    const tubeMesh = new THREE.Mesh(tubeGeo, ridgeMat);
-    roofGroup.add(tubeMesh);
-
-    const tipPt = curvePts[curvePts.length - 1];
-    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.52, 5), ridgeMat);
-    finial.position.set(tipPt.x + sx * 0.06, tipPt.y + 0.22, tipPt.z + sz * 0.06);
-    finial.rotation.z = -sx * 0.32;
-    finial.rotation.x = sz * 0.32;
-    roofGroup.add(finial);
-  });
-
-  return roofGroup;
+function box(parent, mat, size, position) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
+  mesh.position.set(...position);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 
-/**
- * 构建带半圆拱券通道的城门台基（底部深扎 3.2m 地基裙墙）
- */
+// The extruded profile supplies both façades and the intrados. Individual
+// voussoirs sit outside the opening, with recessed joints between stones.
 function createArchedGateWall({
   width = 22,
   height = 8.0,
@@ -177,61 +49,45 @@ function createArchedGateWall({
   const pos = extrudeGeo.attributes.position;
   const uv = extrudeGeo.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
-    uv.setXY(i, pos.getX(i) * 0.14, pos.getY(i) * 0.14);
+    const side = Math.abs(extrudeGeo.attributes.normal.getZ(i)) < 0.5;
+    uv.setXY(i, (side ? pos.getZ(i) : pos.getX(i)) / (side ? 16 : 5),
+      (pos.getY(i) + (side ? pos.getX(i) : 0)) / (side ? 7.2 : 4));
   }
-
-  const wallMesh = new THREE.Mesh(extrudeGeo, wallMat);
-  wallMesh.castShadow = true;
-  wallMesh.receiveShadow = true;
-  group.add(wallMesh);
-
-  const sideW = (width - archRadius * 2) * 0.5;
-  [-1, 1].forEach((s) => {
-    const plinth = new THREE.Mesh(
-      new THREE.BoxGeometry(sideW + 0.14, archSpringY + 3.2, depth + 0.28),
-      stoneMat
-    );
-    plinth.position.set(s * (archRadius + sideW * 0.5), (archSpringY - 3.2) * 0.5, 0);
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    group.add(plinth);
-  });
-
-  const archRingGeo = new THREE.RingGeometry(archRadius - 0.02, archRadius + 0.52, 24, 1, 0, Math.PI);
-  [-1, 1].forEach((sideZ) => {
-    const ring = new THREE.Mesh(archRingGeo, stoneMat);
-    ring.position.set(0, archSpringY, sideZ * (depth * 0.5 + 0.08));
-    if (sideZ < 0) ring.rotation.y = Math.PI;
-    group.add(ring);
-  });
-
-  const vaultGeo = new THREE.CylinderGeometry(
-    archRadius - 0.03,
-    archRadius - 0.03,
-    depth - 0.1,
-    20,
-    1,
-    true,
-    0,
-    Math.PI
-  );
-  vaultGeo.rotateZ(-Math.PI * 0.5);
-  vaultGeo.rotateY(Math.PI * 0.5);
-  const whiteVaultMat = new THREE.MeshStandardMaterial({
-    color: 0xdcdad3,
-    roughness: 0.9,
-    side: THREE.BackSide,
-  });
-  const vaultMesh = new THREE.Mesh(vaultGeo, whiteVaultMat);
-  vaultMesh.position.set(0, archSpringY, 0);
-  group.add(vaultMesh);
-
+  const wall = new THREE.Mesh(extrudeGeo, [wallMat, stoneMat]);
+  wall.castShadow = wall.receiveShadow = true;
+  group.add(wall);
+  const r = archRadius;
+  const voussoirs = 17;
+  for (const sign of [-1, 1]) {
+    const z = sign * (depth / 2 + 0.08);
+    for (const side of [-1, 1]) {
+      const span = width / 2 - r - 0.5;
+      box(group, stoneMat, [span, 1.6, 0.28], [side * (r + 0.5 + span / 2), 0.69, z]);
+      box(group, stoneMat, [span + 0.06, 0.16, 0.34], [side * (r + 0.5 + span / 2), 1.53, z]);
+      for (let j = 0; j < 5; j++) {
+        box(group, stoneMat, [0.5, archSpringY / 5 - 0.014, 0.34],
+          [side * (r + 0.25), archSpringY * (j + 0.5) / 5, z]);
+      }
+    }
+    for (let i = 0; i < voussoirs; i++) {
+      const a = Math.PI * i / voussoirs + 0.003, b = Math.PI * (i + 1) / voussoirs - 0.003;
+      const outer = r + (i === 8 ? 0.58 : 0.5);
+      const shape = new THREE.Shape();
+      shape.moveTo(r * Math.cos(a), r * Math.sin(a));
+      shape.absarc(0, 0, r, a, b, false);
+      shape.absarc(0, 0, outer, b, a, true);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.33, bevelEnabled: false, curveSegments: 2 });
+      const stone = new THREE.Mesh(geo, stoneMat);
+      stone.position.set(0, archSpringY, z - 0.165);
+      stone.castShadow = stone.receiveShadow = true;
+      group.add(stone);
+    }
+  }
+  box(group, stoneMat, [width + 0.28, 0.24, depth + 0.38], [0, height - 0.12, 0]);
   return group;
 }
 
-/**
- * 构建传统殿堂主体（配备 3.4m 深扎石台基、雕花木格扇门窗、无遮挡牌匾与飞檐屋顶）
- */
 function createClassicalHall({
   width = 12,
   depth = 8,
@@ -246,12 +102,12 @@ function createClassicalHall({
   tileMat,
   ridgeMat,
   windowMat,
+  skirtDepth = 0.03,
   plaqueText = '',
   plaqueStyle = 'royal_blue',
 }) {
   const hall = new THREE.Group();
 
-  const skirtDepth = 5.6;
   const totalPlinthH = plinthH + skirtDepth;
   const plinth = new THREE.Mesh(
     new THREE.BoxGeometry(width + 1.1, totalPlinthH, depth + 1.1),
@@ -265,14 +121,12 @@ function createClassicalHall({
   // 正门前条石踏跺台阶
   if (plinthH >= 0.5) {
     const stepW = Math.min(width * 0.42, 4.6);
-    const stepBox = new THREE.Mesh(
-      new THREE.BoxGeometry(stepW, plinthH + 1.4, 1.35),
-      stoneMat
-    );
-    stepBox.position.set(0, (plinthH - 1.4) * 0.5 - 0.12, depth * 0.5 + 0.95);
-    stepBox.castShadow = true;
-    stepBox.receiveShadow = true;
-    hall.add(stepBox);
+    const count = Math.ceil(plinthH / 0.19);
+    for (let j = 1; j < count; j++) {
+      const rise = plinthH * j / count;
+      box(hall, stoneMat, [stepW, rise + skirtDepth, 0.34],
+        [0, (rise - skirtDepth) / 2, depth / 2 + 0.55 + (count - j - 0.5) * 0.34]);
+    }
   }
 
   const baseTop = plinthH;
@@ -283,7 +137,9 @@ function createClassicalHall({
   body.receiveShadow = true;
   hall.add(body);
 
-  const bays = Math.max(3, Math.round(width / 2.8));
+  const mokong = plaqueText === '摩空閣';
+  const bays = mokong ? 3 : 2 * Math.max(1, Math.round((width / 3 - 1) / 2)) + 1;
+  const lintel = new THREE.MeshStandardMaterial({ color: 0x2d615b, roughness: 0.65 });
   const bayW = width / bays;
   const pillarMat = new THREE.MeshStandardMaterial({ color: 0x8d231b, roughness: 0.62 });
   for (let i = 0; i <= bays; i++) {
@@ -293,15 +149,46 @@ function createClassicalHall({
     col.castShadow = true;
     hall.add(col);
 
+    const front = depth / 2;
+    const shoulder = baseTop + wallH;
+    box(hall, stoneMat, [0.43, 0.23, 0.45], [px, baseTop + 0.115, front + 0.08]);
+    for (let j = 0; j < 3; j++) {
+      box(hall, j === 1 ? pillarMat : lintel, [0.42 + 0.27 * j, 0.14, 0.51 + j * 0.22],
+        [px, shoulder - 0.15 + j * 0.15, front + 0.12 + j * 0.13]);
+    }
     if (i < bays && windowMat) {
       const isCenterDoor = i === Math.floor(bays * 0.5);
-      const winH = isCenterDoor ? wallH * 0.76 : wallH * 0.60;
+      const winH = isCenterDoor ? wallH * 0.74 : wallH * 0.53;
       const winY = isCenterDoor ? baseTop + winH * 0.5 : baseTop + wallH * 0.52;
-      const pane = new THREE.Mesh(
-        new THREE.PlaneGeometry(bayW * 0.66, winH),
-        windowMat
-      );
-      pane.position.set(px + bayW * 0.5, winY, depth * 0.5 + 0.04);
+      const center = px + bayW / 2;
+      const winW = bayW * (mokong ? 0.52 : 0.7);
+      let pane;
+      if (mokong && isCenterDoor) {
+        const door = new THREE.Shape();
+        door.moveTo(-winW / 2, 0);
+        door.lineTo(-winW / 2, winH - winW / 2);
+        door.absarc(0, winH - winW / 2, winW / 2, Math.PI, 0, true);
+        door.lineTo(winW / 2, 0);
+        door.closePath();
+        const geo = new THREE.ShapeGeometry(door);
+        const uv = geo.attributes.uv;
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) / winW + 0.5, uv.getY(k) / winH);
+        pane = new THREE.Mesh(geo, windowMat);
+        pane.position.set(center, baseTop, front + 0.045);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(winW / 2, winW / 2 + 0.14, 24, 1, 0, Math.PI), stoneMat);
+        ring.position.set(center, baseTop + winH - winW / 2, front + 0.06);
+        hall.add(ring);
+      } else {
+        pane = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH), windowMat);
+        pane.position.set(center, winY, front + 0.04);
+        box(hall, pillarMat, [winW + 0.18, 0.10, 0.14], [center, winY + winH / 2, front + 0.07]);
+        if (!isCenterDoor) box(hall, stoneMat, [winW + 0.25, 0.15, 0.28], [center, winY - winH / 2, front + 0.07]);
+      }
+      for (const dir of [-1, 1]) {
+        const h = mokong && isCenterDoor ? winH - winW / 2 : winH;
+        box(hall, mokong ? stoneMat : pillarMat, [0.12, h, 0.14],
+          [center + dir * (winW + 0.12) / 2, winY - winH / 2 + h / 2, front + 0.07]);
+      }
       hall.add(pane);
     }
   }
@@ -331,10 +218,10 @@ function createClassicalHall({
     hall.add(lowerRoof);
 
     const upperCore = new THREE.Mesh(
-      new THREE.BoxGeometry(width * 0.86, 1.24, depth * 0.84),
+      new THREE.BoxGeometry(width * 0.86, 1.55, depth * 0.84),
       caihuaMat
     );
-    upperCore.position.y = roofStartY + 0.84;
+    upperCore.position.y = roofStartY + 0.64;
     hall.add(upperCore);
     roofStartY += 1.40;
   }
@@ -360,10 +247,9 @@ function createClassicalHall({
       new THREE.BoxGeometry(2.45, 0.88, 0.14),
       [frameMat, frameMat, frameMat, frameMat, pMat, frameMat]
     );
-    // 重檐殿宇牌匾悬挂于下檐额枋正下方，彻底避免被下层挑檐遮挡！
     const py = doubleEave ? baseTop + wallH - 0.28 : baseTop + wallH + 0.16;
     plaque.position.set(0, py, depth * 0.5 + 0.22);
-    plaque.rotation.x = 0.10;
+    plaque.position.z += 0.13;
     hall.add(plaque);
   }
 
@@ -381,49 +267,37 @@ function createStoneArchway({
 }) {
   const arch = new THREE.Group();
   const pillarPositions = fourPillars ? [-5.2, -1.95, 1.95, 5.2] : [-2.35, 2.35];
-  const pillarHeights = fourPillars ? [6.5, 8.1, 8.1, 6.5] : [6.8, 6.8];
-
-  pillarPositions.forEach((px, idx) => {
-    const h = pillarHeights[idx];
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.56, h + 2.2, 0.56), stoneMat);
-    col.position.set(px, (h - 2.2) * 0.5, 0);
-    col.castShadow = true;
-    col.receiveShadow = true;
-    arch.add(col);
-
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.45, 8), stoneMat);
-    cap.position.set(px, h + 0.22, 0);
-    arch.add(cap);
-
-    const baseDrum = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.8, 1.55), stoneMat);
-    baseDrum.position.set(px, 0.05, 0);
-    arch.add(baseDrum);
-
-    [-1, 1].forEach((sz) => {
-      const lion = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.68, 0.46), stoneMat);
-      lion.position.set(px, 1.15, sz * 0.56);
-      arch.add(lion);
-    });
-
-    if (fourPillars) {
-      for (let t = 0; t < 7; t++) {
-        const ang = t * 1.15;
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.1, 6, 12), stoneMat);
-        coil.position.set(px, h - 2.3 + t * 0.3, 0);
-        coil.rotation.x = Math.PI * 0.5 + Math.sin(ang) * 0.28;
-        coil.rotation.y = ang;
-        arch.add(coil);
-      }
+  for (const px of pillarPositions) {
+    const outer = Math.abs(px) > 3;
+    const h = outer ? 4.75 : 5.96;
+    box(arch, stoneMat, [0.5, h, 0.5], [px, h / 2, 0]);
+    box(arch, stoneMat, [0.94, 2, 1.58], [px, -0.35, 0]);
+    box(arch, stoneMat, [0.77, 0.22, 1.34], [px, 0.76, 0]);
+    box(arch, stoneMat, [0.72, 0.22, 0.72], [px, h - 0.17, 0]);
+    for (const sz of [-1, 1]) {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.34, 12), stoneMat);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(px, 1.13, sz * 0.47);
+      arch.add(drum);
     }
-  });
+    if (fourPillars) {
+      const points = Array.from({ length: 60 }, (_, i) => {
+        const a = i * Math.PI / 10;
+        const r = 0.255 / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
+        return new THREE.Vector3(px + r * Math.cos(a), 1.45 + i * 0.033, r * Math.sin(a));
+      });
+      const carving = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 84, 0.055, 6);
+      arch.add(new THREE.Mesh(carving, stoneMat));
+    }
+  }
 
-  const centerSpan = 3.9;
-  const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(centerSpan + 0.6, 0.65, 0.45), stoneMat);
-  mainBeam.position.set(0, 4.4, 0);
+  const centerSpan = fourPillars ? 3.9 : 4.7;
+  const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(centerSpan + 0.6, 0.48, 0.45), stoneMat);
+  mainBeam.position.set(0, 4.26, 0);
   arch.add(mainBeam);
 
   const subBeam = new THREE.Mesh(new THREE.BoxGeometry(centerSpan + 0.6, 0.48, 0.42), stoneMat);
-  subBeam.position.set(0, 5.65, 0);
+  subBeam.position.set(0, 5.78, 0);
   arch.add(subBeam);
 
   const plaqueTex = createPlaqueTexture(title, { style: 'stone_arch', rtl: true });
@@ -432,11 +306,11 @@ function createStoneArchway({
     new THREE.BoxGeometry(2.8, 0.96, 0.48),
     [stoneMat, stoneMat, stoneMat, stoneMat, plaqueMat, plaqueMat]
   );
-  plaqueBox.position.set(0, 5.05, 0);
+  plaqueBox.position.set(0, 5.02, 0);
   arch.add(plaqueBox);
 
   const centerRoof = createChineseRoof({
-    width: 3.6,
+    width: centerSpan,
     depth: 1.4,
     height: 1.15,
     eaveOverhang: 0.65,
@@ -445,7 +319,7 @@ function createStoneArchway({
     ridgeMat: stoneMat,
     isGableHip: true,
   });
-  centerRoof.position.set(0, 6.05, 0);
+  centerRoof.position.set(0, 6.15, 0);
   arch.add(centerRoof);
 
   if (fourPillars) {
@@ -468,7 +342,7 @@ function createStoneArchway({
         ridgeMat: stoneMat,
         isGableHip: true,
       });
-      sideRoof.position.set(sx, 4.82, 0);
+      sideRoof.position.set(sx, 4.89, 0);
       arch.add(sideRoof);
     });
   }
@@ -524,14 +398,14 @@ export function createTaishanArchitecture(sharedTextures) {
     map: sharedTextures.goldTile.map,
     bumpMap: sharedTextures.goldTile.bumpMap,
     bumpScale: 0.15,
-    color: 0xffdf85,
+    color: 0xc8a980,
     roughness: 0.24,
-    metalness: 0.82,
+    metalness: 0.48,
   });
   const goldenBronzeRidgeMat = new THREE.MeshStandardMaterial({
-    color: 0xf7cf65,
+    color: 0xb89155,
     roughness: 0.22,
-    metalness: 0.88,
+    metalness: 0.52,
   });
 
   const greyTileMat = new THREE.MeshStandardMaterial({
@@ -562,12 +436,21 @@ export function createTaishanArchitecture(sharedTextures) {
   });
 
   const nightPointLights = [];
+  const brass = new THREE.MeshStandardMaterial({ color: 0xb98638, roughness: 0.46, metalness: 0.42 });
   const addLanternPair = (parent, xL, xR, y, z, withPointLight = false) => {
     [xL, xR].forEach((lx) => {
       const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), lanternGlowMat);
       lantern.scale.set(1.0, 1.28, 1.0);
       lantern.position.set(lx, y, z);
       parent.add(lantern);
+      box(parent, brass, [0.07, 0.09, 0.66], [lx, y + 0.53, z - 0.28]);
+      box(parent, brass, [0.042, 0.25, 0.042], [lx, y + 0.42, z]);
+      for (const dir of [-1, 1]) {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 10), brass);
+        cap.position.set(lx, y + dir * 0.32, z);
+        parent.add(cap);
+      }
+      box(parent, lanternGlowMat, [0.056, 0.22, 0.056], [lx, y - 0.43, z]);
     });
     if (withPointLight) {
       const pt = new THREE.PointLight(0xff8e3c, 0, 26, 1.6);
@@ -577,134 +460,50 @@ export function createTaishanArchitecture(sharedTextures) {
     }
   };
 
-  // =========================================================================
-  // 一、 基于连续平滑样条曲线采样构建无缝登山条石天梯与精准对齐青白石护栏
-  // =========================================================================
-  const stepTransforms = [];
   const postTransforms = [];
   const railMatrices = [];
-
   const dummy = new THREE.Object3D();
-  const ptCur = new THREE.Vector3();
-  const ptTan = new THREE.Vector3();
 
-  function sampleSmoothTrail(points, railMaskFn, includeSteps = true) {
-    const curve3 = new THREE.CatmullRomCurve3(
-      points.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
-      false,
-      'catmullrom',
-      0.16
-    );
-    const totalLen = curve3.getLength();
-
-    const getInterpWidth = (u) => {
-      const fIdx = u * (points.length - 1);
-      const i0 = Math.min(points.length - 1, Math.floor(fIdx));
-      const i1 = Math.min(points.length - 1, i0 + 1);
-      const frac = fIdx - i0;
-      return points[i0].width + (points[i1].width - points[i0].width) * frac;
-    };
-
-    if (includeSteps) {
-      const stepSpacing = 0.72;
-      const numSteps = Math.max(4, Math.ceil(totalLen / stepSpacing));
-      for (let i = 0; i <= numSteps; i++) {
-        const u = i / numSteps;
-        curve3.getPointAt(u, ptCur);
-        curve3.getTangentAt(u, ptTan);
-        const yaw = Math.atan2(ptTan.x, ptTan.z);
-        const w = getInterpWidth(u);
-
-        // 踏面高出设计线 +0.05m，底部深扎厚实石砌盘道挡墙路基，100% 凌驾于清表地面之上且绝不悬空！
-        stepTransforms.push({
-          x: ptCur.x,
-          y: ptCur.y - 3.15,
-          z: ptCur.z,
-          yaw,
-          sx: w,
-          sy: 6.40,
-          sz: stepSpacing * 1.42,
-        });
+  function addRails(route, keep) {
+    for (const side of [-1, 1]) {
+      let last = null;
+      for (const p of route.stations) {
+        const offset = side * Math.max(0, p.width / 2 - 0.21);
+        const x = p.x + p.nx * offset, z = p.z + p.nz * offset;
+        if (!keep(p, side, x, z)) {
+          last = null;
+          continue;
+        }
+        const pos = new THREE.Vector3(x, p.y, z);
+        if (last && last.distanceTo(pos) < 2.25) continue;
+        postTransforms.push({ x, y: p.y + 0.21, z, yaw: Math.atan2(-p.nz, p.nx) });
+        if (last) {
+          dummy.position.lerpVectors(last, pos, 0.5);
+          dummy.lookAt(pos);
+          dummy.position.y += 0.57;
+          dummy.scale.set(0.15, 0.44, last.distanceTo(pos));
+          dummy.updateMatrix();
+          railMatrices.push(dummy.matrix.clone());
+        }
+        last = pos;
       }
     }
-
-    const postSpacing = 2.6;
-    const numPosts = Math.max(2, Math.round(totalLen / postSpacing));
-    const leftPosts = [];
-    const rightPosts = [];
-
-    for (let i = 0; i <= numPosts; i++) {
-      const u = i / numPosts;
-      curve3.getPointAt(u, ptCur);
-      curve3.getTangentAt(u, ptTan);
-      const horizLen = Math.hypot(ptTan.x, ptTan.z) || 1;
-      const rx = ptTan.z / horizLen;
-      const rz = -ptTan.x / horizLen;
-      const yaw = Math.atan2(ptTan.x, ptTan.z);
-      const halfW = getInterpWidth(u) * 0.5 - 0.18;
-      const mask = railMaskFn ? railMaskFn(ptCur.x, ptCur.z, u) : { left: true, right: true };
-
-      if (mask.left) {
-        const lp = new THREE.Vector3(ptCur.x - rx * halfW, ptCur.y, ptCur.z - rz * halfW);
-        postTransforms.push({ x: lp.x, y: lp.y + 0.25, z: lp.z, yaw });
-        leftPosts.push(lp);
-      } else {
-        leftPosts.push(null);
-      }
-
-      if (mask.right) {
-        const rp = new THREE.Vector3(ptCur.x + rx * halfW, ptCur.y, ptCur.z + rz * halfW);
-        postTransforms.push({ x: rp.x, y: rp.y + 0.25, z: rp.z, yaw });
-        rightPosts.push(rp);
-      } else {
-        rightPosts.push(null);
-      }
-    }
-
-    [leftPosts, rightPosts].forEach((arr) => {
-      for (let i = 0; i < arr.length - 1; i++) {
-        const p0 = arr[i];
-        const p1 = arr[i + 1];
-        if (!p0 || !p1) continue;
-        const dist = p0.distanceTo(p1);
-        if (dist > 4.2 || dist < 0.1) continue;
-
-        dummy.position.set(
-          (p0.x + p1.x) * 0.5,
-          (p0.y + p1.y) * 0.5 + 0.52,
-          (p0.z + p1.z) * 0.5
-        );
-        dummy.lookAt(p1.x, p1.y + 0.52, p1.z);
-        dummy.scale.set(0.16, 0.52, dist + 0.08);
-        dummy.updateMatrix();
-        railMatrices.push(dummy.matrix.clone());
-      }
-    });
   }
 
-  sampleSmoothTrail(MAIN_TRAIL_POINTS, (x, z) => {
-    if (z > 39 && z < 59 && Math.abs(x) < 6) return { left: false, right: false };
-    if (x > 15 && x < 59 && z > 14 && z < 32) {
-      const atBixiaJunction = x > 52;
-      return { left: false, right: !atBixiaJunction };
-    }
-    if (z < -16 && z > -29 && x > 18 && x < 30) return { left: true, right: false };
-    if (z < -49 && z > -61 && x > 22 && x < 35) return { left: true, right: false };
-    if (z < -81.5) return { left: false, right: false };
-    return { left: true, right: true };
+  box(root, stoneMat, [7.2, 2, 4], [-6, 45.03, 204]);
+  for (const route of routes) root.add(buildStairs(route, stoneMat));
+  addRails(routes[0], (p, side, x, z) => {
+    if (z > 63.8) return Math.abs(z - 140) > 2;
+    if (z > 26 && x < 17) return false;
+    if (z > 12) return side === -1 && p.x < 51;
+    if (z > -13) return x < 59;
+    if (z > -26 || z < -78) return false;
+    if (z > -49) return true;
+    return z < -61 && z > -64;
   });
+  addRails(routes[1], p => p.x > 62 && p.z > 13.5);
+  addRails(routes[2], p => p.x > 41.2 && p.x < 92.5);
 
-  sampleSmoothTrail(BIXIA_TRAIL_POINTS, (x, z) => {
-    if (z < 13.5 && x > 74) return { left: false, right: false };
-    return { left: true, right: true };
-  });
-
-  sampleSmoothTrail(RIGUAN_TRAIL_POINTS, (x) => {
-    if (x > 94) return { left: false, right: false };
-    return { left: true, right: true };
-  });
-
-  // 日观峰观日台东缘半圆临崖护栏 + 实心花岗岩观日石台！
   const riguanTerraceGeo = new THREE.CylinderGeometry(8.1, 8.8, 5.6, 20);
   const riguanTerrace = new THREE.Mesh(riguanTerraceGeo, stoneMat);
   riguanTerrace.position.set(101.5, 178.0 - 2.75, -56.0);
@@ -722,7 +521,7 @@ export function createTaishanArchitecture(sharedTextures) {
       width: 0.4,
     });
   }
-  sampleSmoothTrail(riguanArc, () => ({ left: false, right: true }), false);
+  addRails(buildRoute(riguanArc), (p, side) => side === 1 && Math.abs(p.z + 59.5) > 2.8);
 
   // 五岳独尊与孔子小天下处条石铺装观景坪（消除绿草穿地，深厚挡土石基直抵崖底）
   const wuyueTerrace = new THREE.Mesh(new THREE.BoxGeometry(14.5, 6.0, 11.5), stoneMat);
@@ -736,19 +535,6 @@ export function createTaishanArchitecture(sharedTextures) {
   confuciusTerrace.castShadow = true;
   confuciusTerrace.receiveShadow = true;
   root.add(confuciusTerrace);
-
-  const stepInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), stoneMat, stepTransforms.length);
-  stepInst.castShadow = true;
-  stepInst.receiveShadow = true;
-  stepTransforms.forEach((s, i) => {
-    dummy.position.set(s.x, s.y, s.z);
-    dummy.rotation.set(0, s.yaw, 0);
-    dummy.scale.set(s.sx, s.sy, s.sz);
-    dummy.updateMatrix();
-    stepInst.setMatrixAt(i, dummy.matrix);
-  });
-  stepInst.instanceMatrix.needsUpdate = true;
-  root.add(stepInst);
 
   const postInst = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.30, 1.85, 0.30),
@@ -800,45 +586,41 @@ export function createTaishanArchitecture(sharedTextures) {
   nantianmenGroup.position.set(0, 142.0, 50.0);
   root.add(nantianmenGroup);
 
-  // 南北两侧铺设宽整条石门庭台基，彻底杜绝山坡绿草爬上南天门红墙！
-  const ntmSouthCourt = new THREE.Mesh(new THREE.BoxGeometry(24.0, 6.0, 11.0), stoneMat);
-  ntmSouthCourt.position.set(0, -2.98, 8.2);
+  const ntmSouthCourt = new THREE.Mesh(new THREE.BoxGeometry(19.6, 6.0, 11.0), stoneMat);
+  ntmSouthCourt.position.set(0, -2.96, 8.2);
   ntmSouthCourt.receiveShadow = true;
   nantianmenGroup.add(ntmSouthCourt);
 
-  const ntmNorthCourt = new THREE.Mesh(new THREE.BoxGeometry(21.0, 6.0, 11.5), stoneMat);
-  ntmNorthCourt.position.set(0, -2.96, -8.2);
+  const ntmNorthCourt = new THREE.Mesh(new THREE.BoxGeometry(18.2, 6.0, 10.4), stoneMat);
+  ntmNorthCourt.position.set(0, -2.96, -7.8);
   ntmNorthCourt.receiveShadow = true;
   nantianmenGroup.add(ntmNorthCourt);
 
+  box(nantianmenGroup, stoneMat, [16, 3.2, 6], [0, -1.56, 0]);
   const gateWall = createArchedGateWall({
-    width: 22.5,
-    height: 8.2,
-    depth: 11.2,
-    archRadius: 2.35,
+    width: 15.44,
+    height: 7.52,
+    depth: 10.02,
+    archRadius: 2.10,
     archSpringY: 2.65,
     wallMat: crimsonWallMat,
     stoneMat,
   });
   nantianmenGroup.add(gateWall);
 
-  const parapetMat = new THREE.MeshStandardMaterial({ color: 0x7c8288, roughness: 0.85 });
-  const frontParapet = new THREE.Mesh(new THREE.BoxGeometry(22.9, 1.02, 0.55), parapetMat);
-  frontParapet.position.set(0, 8.68, 5.4);
-  nantianmenGroup.add(frontParapet);
-
-  const backParapet = frontParapet.clone();
-  backParapet.position.set(0, 8.68, -5.4);
-  nantianmenGroup.add(backParapet);
-
-  const ntmPlaqueTex = createPlaqueTexture('南天門', { style: 'royal_blue', rtl: true });
+  for (const side of [-1, 1]) {
+    box(nantianmenGroup, crimsonWallMat, [3.6, 5.1, 6.8], [side * 9.5, 2.54, 0]);
+    box(nantianmenGroup, greyTileMat, [3.69, 0.28, 7.2], [side * 9.56, 5.18, 0]);
+    box(nantianmenGroup, stoneMat, [3.58, 3.5, 7], [side * 9.51, -0.35, 0]);
+  }
+  const ntmPlaqueTex = createPlaqueTexture('南天門', { style: 'white_marble', rtl: true });
   const ntmFrameMat = new THREE.MeshStandardMaterial({ color: 0x2c2018, roughness: 0.6 });
   const ntmPlaqueMat = new THREE.MeshStandardMaterial({ map: ntmPlaqueTex, roughness: 0.4, metalness: 0.2 });
   const ntmPlaque = new THREE.Mesh(
     new THREE.BoxGeometry(3.8, 1.25, 0.18),
     [ntmFrameMat, ntmFrameMat, ntmFrameMat, ntmFrameMat, ntmPlaqueMat, ntmFrameMat]
   );
-  ntmPlaque.position.set(0, 6.35, 5.68);
+  ntmPlaque.position.set(0, 6.28, 5.13);
   nantianmenGroup.add(ntmPlaque);
 
   const coupletMatR = new THREE.MeshStandardMaterial({ map: createCoupletTexture('門闢九霄仰步三天勝蹟'), roughness: 0.45 });
@@ -846,7 +628,7 @@ export function createTaishanArchitecture(sharedTextures) {
     new THREE.BoxGeometry(0.68, 4.5, 0.14),
     [ntmFrameMat, ntmFrameMat, ntmFrameMat, ntmFrameMat, coupletMatR, ntmFrameMat]
   );
-  cRight.position.set(3.45, 4.1, 5.66);
+  cRight.position.set(3.18, 3.42, 5.34);
   nantianmenGroup.add(cRight);
 
   const coupletMatL = new THREE.MeshStandardMaterial({ map: createCoupletTexture('階崇萬級俯臨千嶂奇觀'), roughness: 0.45 });
@@ -854,17 +636,17 @@ export function createTaishanArchitecture(sharedTextures) {
     new THREE.BoxGeometry(0.68, 4.5, 0.14),
     [ntmFrameMat, ntmFrameMat, ntmFrameMat, ntmFrameMat, coupletMatL, ntmFrameMat]
   );
-  cLeft.position.set(-3.45, 4.1, 5.66);
+  cLeft.position.set(-3.18, 3.42, 5.34);
   nantianmenGroup.add(cLeft);
 
-  addLanternPair(nantianmenGroup, -4.6, 4.6, 6.2, 5.85, true);
+  addLanternPair(nantianmenGroup, -4.6, 4.6, 6.2, 5.4, true);
 
   const mokongPavilion = createClassicalHall({
-    width: 13.6,
-    depth: 7.8,
-    wallH: 4.3,
+    width: 13.49,
+    depth: 8.32,
+    wallH: 3.65,
     plinthH: 0.35,
-    roofH: 3.4,
+    roofH: 2.45,
     overhang: 1.55,
     doubleEave: true,
     wallMat: crimsonWallMat,
@@ -876,7 +658,7 @@ export function createTaishanArchitecture(sharedTextures) {
     plaqueText: '摩空閣',
     plaqueStyle: 'white_marble',
   });
-  mokongPavilion.position.set(0, 8.2, 0);
+  mokongPavilion.position.set(0, 7.52, 0);
   nantianmenGroup.add(mokongPavilion);
 
   // 西翼延伸红墙与间距充裕的两座青瓦配殿
@@ -887,6 +669,7 @@ export function createTaishanArchitecture(sharedTextures) {
   nantianmenGroup.add(westWingWall);
 
   const westHall1 = createClassicalHall({
+    skirtDepth: 3.2,
     width: 9.8,
     depth: 6.0,
     wallH: 3.6,
@@ -905,6 +688,7 @@ export function createTaishanArchitecture(sharedTextures) {
   nantianmenGroup.add(westHall1);
 
   const westHall2 = createClassicalHall({
+    skirtDepth: 3.2,
     width: 8.4,
     depth: 5.8,
     wallH: 3.5,
@@ -933,14 +717,15 @@ export function createTaishanArchitecture(sharedTextures) {
   });
   tianjieArch.position.set(14.2, 145.2, 29.8);
   // 垂直横跨天街步道，正面朝向南天门方向来客！
-  tianjieArch.rotation.y = -1.18;
+  tianjieArch.rotation.y = -1.285;
+  // Extend the paving beyond both outer piers.
+  box(tianjieArch, stoneMat, [12.2, 2.9, 2.3], [0, -1.58, 0]);
   root.add(tianjieArch);
 
-  // 整条天街与商铺前院铺装倾斜花岗岩条石长台，彻底消除红框内的草坡穿入！
   const tianjieTerraceGroup = new THREE.Group();
   tianjieTerraceGroup.position.set(35.5, 148.55, 20.2);
   tianjieTerraceGroup.rotation.y = 0.275; // 与天街严格平行！
-  const tjSlabGeo = new THREE.BoxGeometry(45.0, 5.8, 16.2, 12, 1, 1);
+  const tjSlabGeo = new THREE.BoxGeometry(45.0, 5.8, 14.2, 12, 1, 1);
   const tjPos = tjSlabGeo.attributes.position;
   for (let i = 0; i < tjPos.count; i++) {
     const lx = tjPos.getX(i);
@@ -948,7 +733,7 @@ export function createTaishanArchitecture(sharedTextures) {
   }
   tjSlabGeo.computeVertexNormals();
   const tjSlabMesh = new THREE.Mesh(tjSlabGeo, stoneMat);
-  tjSlabMesh.position.y = -2.88;
+  tjSlabMesh.position.y = -3.12;
   tjSlabMesh.castShadow = true;
   tjSlabMesh.receiveShadow = true;
   tianjieTerraceGroup.add(tjSlabMesh);
@@ -962,6 +747,7 @@ export function createTaishanArchitecture(sharedTextures) {
   ];
   shopsConfig.forEach((sc, idx) => {
     const shop = createClassicalHall({
+      skirtDepth: 3.2,
       width: sc.w,
       depth: sc.d,
       wallH: 3.8 + (idx % 2) * 0.4,
@@ -984,9 +770,6 @@ export function createTaishanArchitecture(sharedTextures) {
     root.add(shop);
   });
 
-  // =========================================================================
-  // 五、【碧霞祠高山道教宫观群 · 严整无遮挡二进重台与 360 垄鎏金铜瓦金顶】 (80.0, 156.0, -10.0)
-  // =========================================================================
   const bixiaGroup = new THREE.Group();
   bixiaGroup.position.set(80.0, 156.0, -10.0);
   root.add(bixiaGroup);
@@ -1007,21 +790,24 @@ export function createTaishanArchitecture(sharedTextures) {
     wMesh.receiveShadow = true;
     bixiaGroup.add(wMesh);
   });
+  for (const side of [-1, 1]) {
+    box(bixiaGroup, greyTileMat, [1.25, 0.26, 44.8], [side * 18.8, wallHeight + 0.09, -1]);
+    box(bixiaGroup, greyTileMat, [13.4, 0.25, 5.88], [side * 12.6, 5.17, 19.55]);
+  }
   const northWall = new THREE.Mesh(new THREE.BoxGeometry(38.4, wallHeight + 2.4, wallThick), crimsonWallMat);
   northWall.position.set(0, (wallHeight + 2.4) * 0.5, -23.4);
   bixiaGroup.add(northWall);
 
-  // 南山门红墙券洞 (z = +20.2 -> 世界坐标 z = +10.2，正接 BIXIA_TRAIL 终点 z = 11.8！)
   const southGateWall = createArchedGateWall({
     width: 38.4,
-    height: 4.2,
-    depth: 3.2,
+    height: 5.1,
+    depth: 5.6,
     archRadius: 2.05,
     archSpringY: 2.05,
     wallMat: crimsonWallMat,
     stoneMat,
   });
-  southGateWall.position.set(0, 0, 20.2);
+  southGateWall.position.set(0, 0, 19.55);
   bixiaGroup.add(southGateWall);
 
   const shanmenPavilion = createClassicalHall({
@@ -1041,11 +827,10 @@ export function createTaishanArchitecture(sharedTextures) {
     plaqueText: '碧霞祠',
     plaqueStyle: 'royal_blue',
   });
-  shanmenPavilion.position.set(0, 4.1, 20.2);
+  shanmenPavilion.position.set(0, 5.1, 19.55);
   addLanternPair(shanmenPavilion, -4.0, 4.0, 3.0, 3.1, true);
   bixiaGroup.add(shanmenPavilion);
 
-  // 院落对称礼制布局：前隅钟鼓楼 (z=15.6) -> 御碑亭 (z=8.8) -> 东西配殿 (z=-2.2)，间距朗阔零碰撞！
   [-1, 1].forEach((dir) => {
     const tower = createClassicalHall({
       width: 4.6,
@@ -1062,7 +847,7 @@ export function createTaishanArchitecture(sharedTextures) {
       ridgeMat: greyRidgeMat,
       windowMat: windowGlowMat,
     });
-    tower.position.set(dir * 13.8, 0.04, 15.4);
+    tower.position.set(dir * 13.8, 0.04, 12.6);
     bixiaGroup.add(tower);
 
     const stelePavilion = createClassicalHall({
@@ -1079,7 +864,7 @@ export function createTaishanArchitecture(sharedTextures) {
       tileMat: yellowGlazeMat,
       ridgeMat: yellowRidgeMat,
     });
-    stelePavilion.position.set(dir * 7.6, 0.04, 8.6);
+    stelePavilion.position.set(dir * 6.9, 0.04, 8.6);
     bixiaGroup.add(stelePavilion);
 
     const sideHall = createClassicalHall({
@@ -1112,10 +897,25 @@ export function createTaishanArchitecture(sharedTextures) {
   censerPedestal.position.set(0, 0.3, -1.2);
   bixiaGroup.add(censerPedestal);
 
-  const censer = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.85, 1.65, 12), bronzeMat);
-  censer.position.set(0, 1.38, -1.2);
+  const bowl = new THREE.LatheGeometry([
+    [0, 0.98], [0.64, 0.98], [1.02, 1.28], [1.04, 1.65], [0.94, 1.8],
+    [1.12, 1.9], [1.12, 2.04], [0.96, 2.04], [0.88, 1.65], [0, 1.63],
+  ].map(([r, y]) => new THREE.Vector2(r, y)), 24);
+  const censer = new THREE.Mesh(bowl, bronzeMat);
+  censer.position.z = -1.2;
   censer.castShadow = true;
   bixiaGroup.add(censer);
+  for (let i = 0; i < 3; i++) {
+    const a = (2 * Math.PI * i) / 3;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.11, 0.58, 8), bronzeMat);
+    leg.position.set(0.53 * Math.sin(a), 0.84, 0.53 * Math.cos(a) - 1.2);
+    bixiaGroup.add(leg);
+  }
+  for (const side of [-1, 1]) {
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.08, 6, 18), bronzeMat);
+    handle.position.set(1.06 * side, 1.82, -1.2);
+    bixiaGroup.add(handle);
+  }
 
   [-4.8, 4.8].forEach((bx) => {
     const steleBase = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 0.9), balustradeMat);
@@ -1128,17 +928,16 @@ export function createTaishanArchitecture(sharedTextures) {
     bixiaGroup.add(bronzeStele);
   });
 
-  // 二进高崇石雕丹墀月台 + 御路台阶 + 五开间九脊重檐歇山顶【碧霞元君大殿（360垄鎏金铜瓦）】
   const mainTerrace = new THREE.Mesh(new THREE.BoxGeometry(26.4, 2.6, 13.6), stoneMat);
   mainTerrace.position.set(0, 1.32, -15.6);
   mainTerrace.castShadow = true;
   mainTerrace.receiveShadow = true;
   bixiaGroup.add(mainTerrace);
 
-  const terraceStairs = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.4, 3.2), balustradeMat);
-  terraceStairs.position.set(0, 1.15, -7.8);
-  terraceStairs.rotation.x = 0.32;
-  bixiaGroup.add(terraceStairs);
+  for (let i = 1; i <= 12; i++) {
+    const h = 2.58 * i / 13;
+    box(bixiaGroup, balustradeMat, [5.8, h, 0.32], [0, 0.04 + h / 2, -8.8 + (12.5 - i) * 0.32]);
+  }
 
   const bixiaMainHall = createClassicalHall({
     width: 18.8,
@@ -1178,6 +977,24 @@ export function createTaishanArchitecture(sharedTextures) {
   yhFort.receiveShadow = true;
   yuhuangGroup.add(yhFort);
 
+  // Granite courtyard edging leaves the central stair approach open.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= 10; i++) {
+      const z = -12.6 + i * 2.52;
+      box(yuhuangGroup, balustradeMat, [0.28, 1.08, 0.28], [side * 13.63, 0.57, z]);
+      if (i < 10) {
+        box(yuhuangGroup, stoneMat, [0.22, 0.56, 2.34], [side * 13.63, 0.55, z + 1.26]);
+      }
+    }
+    box(yuhuangGroup, stoneMat, [9.95, 0.68, 0.38], [side * 8.62, 0.37, 12.6]);
+    box(yuhuangGroup, balustradeMat, [10.18, 0.15, 0.48], [side * 8.62, 0.78, 12.6]);
+    for (let i = 0; i < 4; i++) {
+      box(yuhuangGroup, balustradeMat, [0.3, 1.08, 0.4], [side * (3.65 + i * 2.5), 0.57, 12.6]);
+    }
+  }
+  box(yuhuangGroup, crimsonWallMat, [27.4, 2.1, 0.58], [0, 1.08, -12.68]);
+  box(yuhuangGroup, greyTileMat, [27.64, 0.24, 0.9], [0, 2.23, -12.68]);
+
   const yuhuangHall = createClassicalHall({
     width: 12.4,
     depth: 6.6,
@@ -1199,7 +1016,6 @@ export function createTaishanArchitecture(sharedTextures) {
   addLanternPair(yuhuangHall, -4.2, 4.2, 4.2, 3.8, true);
   yuhuangGroup.add(yuhuangHall);
 
-  // 东西迎旭亭与望河亭（前移至 z = +2.2, x = ±10.4，与正殿屋檐完全错开零重叠！）
   [-10.4, 10.4].forEach((tx) => {
     const sidePav = createClassicalHall({
       width: 4.2,
@@ -1234,14 +1050,15 @@ export function createTaishanArchitecture(sharedTextures) {
   jidingStele.castShadow = true;
   yuhuangGroup.add(jidingStele);
 
-  const fenceRingMat = balustradeMat.clone();
-  fenceRingMat.side = THREE.DoubleSide;
-  const fenceRing = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.3, 2.4, 0.95, 8, 1, true),
-    fenceRingMat
-  );
-  fenceRing.position.set(0, 0.52, 2.4);
-  yuhuangGroup.add(fenceRing);
+  box(yuhuangGroup, stoneMat, [1.56, 0.26, 1.08], [0, 0.17, 2.4]);
+  for (let i = 0; i < 8; i++) {
+    const a = (i + 0.5) * Math.PI / 4;
+    for (const h of [0.32, 0.94]) {
+      const rail = box(yuhuangGroup, balustradeMat, [0.16, 0.18, 1.78],
+        [2.16 * Math.cos(a), h, 2.4 + 2.16 * Math.sin(a)]);
+      rail.rotation.y = -a;
+    }
+  }
 
   const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xc92519, roughness: 0.6 });
   for (let a = 0; a < 8; a++) {
@@ -1251,12 +1068,12 @@ export function createTaishanArchitecture(sharedTextures) {
     yuhuangGroup.add(post);
 
     const lock = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.14), goldenBronzeRidgeMat);
-    lock.position.set(Math.cos(theta + 0.35) * 2.32, 0.90, 2.4 + Math.sin(theta + 0.35) * 2.32);
+    lock.position.set(Math.cos(theta + 0.35) * 2.23, 0.90, 2.4 + Math.sin(theta + 0.35) * 2.23);
     lock.rotation.y = -theta;
     yuhuangGroup.add(lock);
 
     const rib = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.46, 0.07), ribbonMat);
-    rib.position.set(Math.cos(theta + 0.45) * 2.32, 0.70, 2.4 + Math.sin(theta + 0.45) * 2.32);
+    rib.position.set(Math.cos(theta + 0.45) * 2.23, 0.70, 2.4 + Math.sin(theta + 0.45) * 2.23);
     yuhuangGroup.add(rib);
   }
 
@@ -1280,6 +1097,18 @@ export function createTaishanArchitecture(sharedTextures) {
   dengfengStele.castShadow = true;
   yuhuangGroup.add(dengfengStele);
 
+  // A fixed masonry scale keeps the courses on a single voussoir and a
+  // full courtyard from stretching to the same number of stones.
+  root.traverse(mesh => {
+    if (!mesh.isMesh || mesh.material !== stoneMat) return;
+    const { position, normal, uv } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      const u = Math.abs(normal.getX(i)) > 0.7 ? z : x;
+      const v = Math.abs(normal.getY(i)) > 0.7 ? z : y;
+      uv.setXY(i, u / 16, v / 7.2);
+    }
+  });
   return {
     group: root,
     nightPointLights,

@@ -42,23 +42,23 @@
       </div>
 
       <div class="top-actions">
-        <button id="btn-tour" class="action-pill primary-pill" title="沿十八盘拾级而上直抵玉皇顶">
+        <button id="btn-tour" aria-label="自動登岱巡禮" class="action-pill primary-pill" title="沿十八盘拾级而上直抵玉皇顶">
           <span class="pill-icon">⛰</span>
           <span id="tour-label">自動登岱巡禮</span>
         </button>
-        <button id="btn-walk" class="action-pill" title="切换第一人称徒步漫游 (WASD)">
+        <button id="btn-walk" aria-pressed="false" aria-label="徒步漫遊" class="action-pill" title="切换第一人称徒步漫游 (WASD)">
           <span class="pill-icon">🚶</span>
           <span id="walk-label">徒步漫遊</span>
         </button>
-        <button id="btn-poi-toggle" class="action-pill active" title="显示或隐藏山间名胜诗词铭牌">
+        <button id="btn-poi-toggle" aria-label="勝蹟銘牌" class="action-pill active" title="显示或隐藏山间名胜诗词铭牌">
           <span class="pill-icon">碑</span>
           <span>勝蹟銘牌</span>
         </button>
-        <button id="btn-audio" class="action-pill" title="开启或关闭高山松涛与古刹钟声">
+        <button id="btn-audio" aria-label="松濤晨鐘" class="action-pill" title="开启或关闭高山松涛与古刹钟声">
           <span class="pill-icon" id="audio-icon">🔇</span>
           <span id="audio-label">松濤晨鐘</span>
         </button>
-        <button id="btn-hide-ui" class="action-pill icon-only" title="隐藏界面纯享摄影 (快捷键 H)">
+        <button id="btn-hide-ui" aria-label="隱藏介面" class="action-pill icon-only" title="隐藏界面纯享摄影 (快捷键 H)">
           <span>⛶</span>
         </button>
       </div>
@@ -68,7 +68,7 @@
     <aside id="hud-controls" class="hud-element">
       <div class="panel-header">
         <span>天象與雲海</span>
-        <button id="btn-collapse-panel" title="折叠面板">−</button>
+        <button id="btn-collapse-panel" aria-expanded="true" aria-controls="panel-body" title="折叠面板">−</button>
       </div>
       <div id="panel-body" class="panel-body">
         <div class="preset-grid">
@@ -97,7 +97,7 @@
         <div class="control-row">
           <div class="control-label">
             <span>雲濤濃度</span>
-            <strong id="val-cloud-density">85%</strong>
+            <strong id="val-cloud-density">88%</strong>
           </div>
           <input id="slider-cloud-density" type="range" min="0" max="1.2" step="0.02" value="0.88" />
         </div>
@@ -123,6 +123,12 @@
     </section>
 
     <!-- 徒步漫游提示条 -->
+    <div id="walk-pad" class="hud-element" aria-label="徒步方向">
+      <button data-code="KeyW" aria-label="前進">↑</button>
+      <button data-code="KeyA" aria-label="向左">←</button>
+      <button data-code="KeyS" aria-label="後退">↓</button>
+      <button data-code="KeyD" aria-label="向右">→</button>
+    </div>
     <div id="walk-hint" class="walk-hint hidden">
       <span><strong>WASD / 方向鍵</strong> 前後左右移動 · <strong>拖拽鼠標</strong> 環顧四周 · <strong>Shift</strong> 疾行 · <strong>Space</strong> 躍起 · 按 <strong>ESC</strong> 返回雲端視角</span>
     </div>

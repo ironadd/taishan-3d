@@ -1,8 +1,5 @@
 import * as THREE from 'three';
 import {
-  MAIN_TRAIL_POINTS,
-  BIXIA_TRAIL_POINTS,
-  RIGUAN_TRAIL_POINTS,
   TERRAIN_PLATFORMS,
   BUILDING_EXCAVATIONS,
 } from './blueprint.js';
@@ -12,77 +9,10 @@ import {
   smoothstep,
   fbm2D,
   ridged2D,
-  distAndHeightToSegment,
 } from '../utils/noise.js';
 
-// 将三条盘道分别存为独立折线组：采样时对每条盘道先求全局最近点，彻底杜绝陡坡下级台阶的净空帽反向削低上级台阶！
-const TRAIL_POLYLINES = [];
-function buildTrailPolyline(points, subdivPerSpan = 6) {
-  const curve = new THREE.CatmullRomCurve3(
-    points.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
-    false,
-    'catmullrom',
-    0.16
-  );
-  const totalSegs = Math.max(8, (points.length - 1) * subdivPerSpan);
-  const getInterpWidth = (u) => {
-    const fIdx = u * (points.length - 1);
-    const i0 = Math.min(points.length - 1, Math.floor(fIdx));
-    const i1 = Math.min(points.length - 1, i0 + 1);
-    return lerp(points[i0].width, points[i1].width, fIdx - i0);
-  };
+import { routes, closestOnPolyline } from './trails.js';
 
-  const segs = [];
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  let prev = curve.getPointAt(0);
-  let prevW = getInterpWidth(0);
-  for (let i = 1; i <= totalSegs; i++) {
-    const u = i / totalSegs;
-    const cur = curve.getPointAt(u);
-    const curW = getInterpWidth(u);
-    segs.push({
-      ax: prev.x, ay: prev.y, az: prev.z,
-      bx: cur.x, by: cur.y, bz: cur.z,
-      halfW: (prevW + curW) * 0.26,
-    });
-    minX = Math.min(minX, prev.x, cur.x);
-    maxX = Math.max(maxX, prev.x, cur.x);
-    minZ = Math.min(minZ, prev.z, cur.z);
-    maxZ = Math.max(maxZ, prev.z, cur.z);
-    prev = cur;
-    prevW = curW;
-  }
-  TRAIL_POLYLINES.push({
-    segs,
-    minX: minX - 24,
-    maxX: maxX + 24,
-    minZ: minZ - 24,
-    maxZ: maxZ + 24,
-  });
-}
-
-buildTrailPolyline(MAIN_TRAIL_POINTS, 6);
-buildTrailPolyline(BIXIA_TRAIL_POINTS, 6);
-buildTrailPolyline(RIGUAN_TRAIL_POINTS, 5);
-
-function closestOnPolyline(poly, x, z) {
-  if (x < poly.minX || x > poly.maxX || z < poly.minZ || z > poly.maxZ) return null;
-  let bestDist = Infinity;
-  let bestY = 0;
-  let bestHalfW = 3.0;
-  for (let i = 0; i < poly.segs.length; i++) {
-    const s = poly.segs[i];
-    const res = distAndHeightToSegment(x, z, s.ax, s.ay, s.az, s.bx, s.by, s.bz);
-    if (res.dist < bestDist) {
-      bestDist = res.dist;
-      bestY = res.y;
-      bestHalfW = s.halfW;
-    }
-  }
-  return { dist: bestDist, y: bestY, halfW: bestHalfW };
-}
-
-// 预计算建筑开挖区的旋转三角函数，加速高频地形采样
 const PRECOMP_EXCAVATIONS = BUILDING_EXCAVATIONS.map((b) => ({
   ...b,
   cosR: Math.cos(b.rotY || 0),
@@ -103,7 +33,7 @@ function peakBell(x, z, cx, cz, rx, rz, topY, baseY = 10.0) {
 }
 
 /**
- * 精确受控的泰山宏观构造断块高度场（唯一最高峰为玉皇顶 ~193.2m）
+ * 精确受控的泰山宏观构造断块高度场（局部场景坐标）
  */
 function getRawTectonicHeight(x, z) {
   const r = Math.sqrt(x * x + z * z);
@@ -114,10 +44,9 @@ function getRawTectonicHeight(x, z) {
   h = smax(h, peakBell(x, z, 28, -58, 60, 50, 180.5), 12.0);
   h = smax(h, peakBell(x, z, 31, -41, 30, 20, 180.0), 9.0);
 
-  const riguanRx = x > 102 ? 27 : 58;
+  const riguanRx = x > 98 ? 27 : 76;
   h = smax(h, peakBell(x, z, 98, -56, riguanRx, 48, 178.5), 12.0);
 
-  // 碧霞祠高山台地 (80, -11) -> 峰值严格控制在 156.5m，配合开挖区绝不冒出院落
   h = smax(h, peakBell(x, z, 80, -11, 54, 46, 156.5), 11.0);
 
   // 天街山脊与南天门山口台地
@@ -136,7 +65,16 @@ function getRawTectonicHeight(x, z) {
   h = smax(h, peakBell(x, z, 54, 96, 42, 58, 154.0), 10.0);
   h = smax(h, peakBell(x, z, 104, 128, 52, 52, 120.0), 12.0);
 
-  // 3. 十八盘深切凹曲 V 形裂谷
+  // Continuous shoulders below the summit and the southern ascent. Leave
+  // the eastern cliff and the gap under Immortal Bridge open.
+  const shoulder = 140 - 0.355 * (z - 48) - 0.0012 * (x - 24) ** 2;
+  const summitMask = smoothstep(-188, -102, z) * (1 - smoothstep(44, 137, z))
+    * smoothstep(-106, -43, x) * (1 - smoothstep(109, 184, x));
+  h = lerp(h, smax(h, shoulder, 12), summitMask);
+  const valley = 141 - (z - 60) * 0.69 - 0.012 * x * x;
+  h = lerp(h, smax(h, valley, 12), smoothstep(21, 60, z) * (1 - smoothstep(230, 270, z)));
+  h = smax(h, peakBell(x, z, -75, 151, 42, 55, 110), 10);
+
   let valleySuppress = 0.0;
   if (z > 48 && z < 245 && Math.abs(x) < 76) {
     const tZ = clamp((z - 58) / 146, 0, 1);
@@ -181,11 +119,7 @@ function getRawTectonicHeight(x, z) {
   return h;
 }
 
-/**
- * 精确耦合古建筑清表开挖区与盘道石阶的最终地形高程函数：
- * 1) 托起台地使建筑稳扎稳打不悬空；
- * 2) 硬性执行 minHardCap 开挖上限（覆盖完整 2.6m 网格对角线余量），100% 杜绝绿皮山体穿入任何建筑、院落或台阶！
- */
+// 叠加台基、院落和步道的开挖边界，给地形插值留出余量。
 export function getTerrainHeight(x, z) {
   let baseH = getRawTectonicHeight(x, z);
 
@@ -247,15 +181,15 @@ export function getTerrainHeight(x, z) {
 
     // C. 登山盘道石阶路基托底与硬性净空保护（每条折线求全局最近点，既不掩埋低阶，也不掏空高阶！）
     const trailResults = [];
-    for (let i = 0; i < TRAIL_POLYLINES.length; i++) {
-      const cp = closestOnPolyline(TRAIL_POLYLINES[i], x, z);
+    for (let i = 0; i < routes.length; i++) {
+      const cp = closestOnPolyline(routes[i], x, z);
       if (!cp) continue;
       const outer = cp.halfW + 11.5;
       if (cp.dist < outer) {
         trailResults.push(cp);
         const w = 1.0 - smoothstep(cp.halfW * 1.15, outer, cp.dist);
         const wPow = w * w * 2.8;
-        targetSum += (cp.y - 0.52) * wPow;
+        targetSum += (cp.y - 0.68) * wPow;
         weightSum += wPow;
         if (w > maxWeight) maxWeight = w;
       }
@@ -288,10 +222,10 @@ export function getTerrainHeight(x, z) {
         maxSupportFloor = Math.max(maxSupportFloor, cp.y - 1.9);
       }
       if (cp.dist <= safeBand) {
-        minHardCap = Math.min(minHardCap, cp.y - 0.52);
+        minHardCap = Math.min(minHardCap, cp.y - 0.68);
       } else if (cp.dist < safeBand + 5.5) {
         const tBlend = smoothstep(safeBand, safeBand + 5.5, cp.dist);
-        const softCap = lerp(cp.y - 0.52, Math.max(baseH, cp.y - 0.52), tBlend);
+        const softCap = lerp(cp.y - 0.68, Math.max(baseH, cp.y - 0.68), tBlend);
         minHardCap = Math.min(minHardCap, softCap);
       }
     }
@@ -316,35 +250,6 @@ export function getTerrainNormal(x, z, eps = 0.8) {
   return new THREE.Vector3(hL - hR, 2 * eps, hD - hU).normalize();
 }
 
-/**
- * 获取徒步与相机防穿地高度（包含条石广场、宫观院落地坪及石阶踏面！）
- */
-export function getWalkableSurfaceHeight(x, z) {
-  let h = getTerrainHeight(x, z);
-  for (let i = 0; i < PRECOMP_EXCAVATIONS.length; i++) {
-    const b = PRECOMP_EXCAVATIONS[i];
-    const dx = x - b.cx;
-    const dz = z - b.cz;
-    if (Math.abs(dx) > b.boundR || Math.abs(dz) > b.boundR) continue;
-    const lx = dx * b.cosR - dz * b.sinR;
-    const lz = dx * b.sinR + dz * b.cosR;
-    if (Math.abs(lx) <= b.rx + 0.5 && Math.abs(lz) <= b.rz + 0.5) {
-      const fy = b.floorY + lx * b.slopeX + lz * b.slopeZ + 0.04;
-      if (fy > h) h = fy;
-    }
-  }
-  for (let i = 0; i < TRAIL_POLYLINES.length; i++) {
-    const cp = closestOnPolyline(TRAIL_POLYLINES[i], x, z);
-    if (cp && cp.dist <= cp.halfW + 0.4 && cp.y + 0.05 > h) {
-      h = cp.y + 0.05;
-    }
-  }
-  return h;
-}
-
-/**
- * 计算离所有建筑、院落、步道及摄影视线走廊的净距（严禁树石穿入古建筑与步道！）
- */
 export function getClearanceFromPathsAndPlazas(x, z) {
   // 核心名胜摄影视廊禁植区
   if (x > -90 && x < -65 && z > 96 && z < 162) return 0;
@@ -375,8 +280,8 @@ export function getClearanceFromPathsAndPlazas(x, z) {
     if (d < minClearance) minClearance = d;
   }
 
-  for (let i = 0; i < TRAIL_POLYLINES.length; i++) {
-    const cp = closestOnPolyline(TRAIL_POLYLINES[i], x, z);
+  for (let i = 0; i < routes.length; i++) {
+    const cp = closestOnPolyline(routes[i], x, z);
     if (!cp) continue;
     const d = Math.max(0, cp.dist - cp.halfW * 1.35);
     if (d < minClearance) minClearance = d;
@@ -560,7 +465,8 @@ export function createTaishanTerrain(sunUniforms) {
           col = mix(col, mossTint, lichen * 0.35);
 
           float relief = ridge * 0.65 + detail * 0.35;
-          return vec4(col, relief);
+          float joints = ridgedRock(vec2(pos.x + 0.75 * pos.z + pos.y * 0.15, pos.y * 0.23) * 0.38);
+          return vec4(col * (0.30 + 0.44 * joints), relief);
         }`
       )
       .replace(
@@ -575,9 +481,9 @@ export function createTaishanTerrain(sunUniforms) {
 
         vec4 rockData = sampleNaturalGranite(vWorldPos, N);
 
-        vec3 deepPineCanopy = vec3(0.08, 0.18, 0.09);
-        vec3 lushSlopeShrub = vec3(0.15, 0.25, 0.12);
-        vec3 summitTawnyGrass = vec3(0.30, 0.28, 0.16);
+        vec3 deepPineCanopy = vec3(0.035, 0.071, 0.04);
+        vec3 lushSlopeShrub = vec3(0.11, 0.15, 0.056);
+        vec3 summitTawnyGrass = vec3(0.16, 0.14, 0.074);
 
         float highAlt = smoothstep(138.0, 188.0, vWorldPos.y + macroVeg * 14.0);
         vec3 vegCol = mix(deepPineCanopy, lushSlopeShrub, smoothstep(0.25, 0.75, macroVeg));
@@ -585,7 +491,7 @@ export function createTaishanTerrain(sunUniforms) {
         vegCol *= (0.78 + 0.38 * microVeg);
 
         float effectiveSlope = slope + cliffLip + (patchRock - 0.52) * 0.18 + highAlt * 0.08;
-        float rockMask = smoothstep(0.22, 0.44, effectiveSlope);
+        float rockMask = smoothstep(0.13, 0.35, effectiveSlope);
         diffuseColor.rgb = mix(vegCol, rockData.rgb, rockMask);`
       )
       .replace(

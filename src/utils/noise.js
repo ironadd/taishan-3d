@@ -155,22 +155,3 @@ export function blockyStrata(h, stepSize = 8.0, sharpness = 0.55) {
   const shaped = lerp(frac, smoothstep(0.5 - (1 - sharpness) * 0.45, 0.5 + (1 - sharpness) * 0.45, frac), sharpness);
   return (idx + shaped) * stepSize;
 }
-
-// 计算二维点 (px, pz) 到三维折线段 (ax, ay, az) -> (bx, by, bz) 的水平投影距离与插值高度
-export function distAndHeightToSegment(px, pz, ax, ay, az, bx, by, bz) {
-  const vx = bx - ax;
-  const vz = bz - az;
-  const wx = px - ax;
-  const wz = pz - az;
-  const lenSq = vx * vx + vz * vz;
-  const t = lenSq > 1e-6 ? clamp((wx * vx + wz * vz) / lenSq, 0, 1) : 0;
-  const cx = ax + vx * t;
-  const cz = az + vz * t;
-  const dx = px - cx;
-  const dz = pz - cz;
-  return {
-    dist: Math.sqrt(dx * dx + dz * dz),
-    y: ay + (by - ay) * t,
-    t,
-  };
-}

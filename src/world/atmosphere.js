@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
-import { MAIN_TRAIL_POINTS, RIGUAN_TRAIL_POINTS } from './blueprint.js';
+import { routes } from './trails.js';
 import { createSeededRandom, clamp, lerp, smoothstep } from '../utils/noise.js';
 
 /**
@@ -130,9 +130,6 @@ export function createTaishanAtmosphere(sunUniforms) {
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   root.add(skyMesh);
 
-  // =========================================================================
-  // 二、 双层动态翻涌【云海玉盘】（预烘焙地形高程实现零瑕疵软岸线绕山羽化！）
-  // =========================================================================
   function buildCloudSeaLayer(yOffset = 0, opacityScale = 1.0, speedScale = 1.0, segs = 230) {
     const size = 4100;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
@@ -277,7 +274,8 @@ export function createTaishanAtmosphere(sunUniforms) {
           float edgeFade = 1.0 - smoothstep(1450.0, 2050.0, dist);
 
           float densityShape = smoothstep(0.34, 0.76, cloudVal);
-          float alpha = densityShape * shoreFade * edgeFade * clamp(uCloudDensity, 0.0, 1.2);
+          float cameraFade = smoothstep(20.0, 70.0, distance(vWorldPos, cameraPosition));
+          float alpha = cameraFade * densityShape * shoreFade * edgeFade * clamp(uCloudDensity, 0.0, 1.2);
           if (alpha < 0.008) discard;
 
           gl_FragColor = vec4(baseCol, clamp(alpha, 0.0, 0.95));
@@ -311,7 +309,7 @@ export function createTaishanAtmosphere(sunUniforms) {
   const rng = createSeededRandom(7731);
 
   for (let i = 0; i < 64; i++) {
-    const sp = new THREE.Sprite(mistMat);
+    const sp = new THREE.Sprite(mistMat.clone());
     const zone = i % 3;
     let bx, by, bz, scale;
     if (zone === 0) {
@@ -350,12 +348,6 @@ export function createTaishanAtmosphere(sunUniforms) {
   // =========================================================================
   // 四、【夜爬泰山】十八盘与天街蜿蜒攀登的暖金手电星火长龙！
   // =========================================================================
-  const trailCurvePts = MAIN_TRAIL_POINTS.map((p) => new THREE.Vector3(p.x, p.y + 0.85, p.z));
-  const climbCurve = new THREE.CatmullRomCurve3(trailCurvePts);
-  const riguanCurve = new THREE.CatmullRomCurve3(
-    RIGUAN_TRAIL_POINTS.map((p) => new THREE.Vector3(p.x, p.y + 0.85, p.z))
-  );
-
   const climberCount = 320;
   const climberProgress = new Float32Array(climberCount);
   const climberLateral = new Float32Array(climberCount);
@@ -394,11 +386,10 @@ export function createTaishanAtmosphere(sunUniforms) {
   root.add(climberPoints);
 
   // =========================================================================
-  // 五、 碧霞祠与玉皇顶袅袅祈福青烟 + 日观峰云海展翅盘旋的瑞鹤
+  // 碧霞祠香炉与飞鹤
   // =========================================================================
   const incenseOrigins = [
     new THREE.Vector3(80.0, 158.3, -11.2), // 碧霞祠院心大铜香炉
-    new THREE.Vector3(0.0, 195.0, -99.5),  // 玉皇顶庙前香炉
   ];
   const incensePuffs = [];
   const incenseMat = new THREE.SpriteMaterial({
@@ -442,11 +433,11 @@ export function createTaishanAtmosphere(sunUniforms) {
   const cranes = [];
   const craneCenters = [
     { cx: 122, cy: 184, cz: -55, radius: 34, speed: 0.26 },
-    { cx: 98, cy: 175, cz: -28, radius: 42, speed: 0.21 },
-    { cx: -18, cy: 156, cz: 92, radius: 38, speed: 0.24 },
+    { cx: 98, cy: 189, cz: -28, radius: 42, speed: 0.21 },
+    { cx: -18, cy: 167, cz: 92, radius: 38, speed: 0.24 },
   ];
   for (let i = 0; i < 8; i++) {
-    const m = new THREE.Mesh(craneGeo, craneMat);
+    const m = new THREE.Mesh(craneGeo.clone(), craneMat);
     const cfg = craneCenters[i % craneCenters.length];
     m.scale.setScalar(0.85 + (i % 3) * 0.22);
     craneGroup.add(m);
@@ -461,10 +452,7 @@ export function createTaishanAtmosphere(sunUniforms) {
   // =========================================================================
   // 实时更新接口（由主循环每帧驱动天色、云海色彩、流雾、夜爬灯火与飞鹤）
   // =========================================================================
-  const tmpPt = new THREE.Vector3();
-  const tmpTan = new THREE.Vector3();
-
-  function update(elapsedTime, delta, envState) {
+  function update(elapsedTime, delta, envState, camera) {
     const { sunDir, mistAmount, cloudDensity } = envState;
     const sunY = sunDir.y; // [-1, 1]
 
@@ -520,11 +508,16 @@ export function createTaishanAtmosphere(sunUniforms) {
     upperCloudVeil.material.uniforms.uCloudDensity.value = cloudDensity * 0.46;
 
     // 3. 十八盘穿谷流雾飘移
-    mistMat.opacity = 0.24 * mistAmount * (0.35 + 0.65 * (1.0 - nightFactor * 0.5));
+    mistMat.opacity = 0.105 * mistAmount * (0.35 + 0.65 * (1.0 - nightFactor * 0.5));
     mistMat.color.copy(litCol);
     for (let i = 0; i < mistParticles.length; i++) {
       const mp = mistParticles[i];
+      const fade = THREE.MathUtils.smoothstep(mp.sprite.position.distanceTo(camera.position), 23, 68);
+      mp.sprite.visible = fade > 0.01;
+      mp.sprite.material.opacity = mistMat.opacity * fade;
+      mp.sprite.material.color.copy(mistMat.color);
       const cycle = ((elapsedTime * mp.speed * 0.08 + mp.phase) % 1.0);
+      mp.sprite.material.opacity *= Math.sin(Math.PI * cycle);
       mp.sprite.position.x = mp.originX + Math.sin(elapsedTime * 0.3 + mp.phase) * 6.5;
       mp.sprite.position.y = mp.originY + cycle * 14.0;
       mp.sprite.position.z = mp.originZ - cycle * 18.0;
@@ -540,24 +533,23 @@ export function createTaishanAtmosphere(sunUniforms) {
       for (let i = 0; i < climberCount; i++) {
         climberProgress[i] = (climberProgress[i] + delta * 0.014) % 1.0;
         const t = climberProgress[i];
-        const curve = climberBranch[i] === 0 ? climbCurve : riguanCurve;
-        curve.getPointAt(t, tmpPt);
-        curve.getTangentAt(t, tmpTan);
-        const sideX = tmpTan.z;
-        const sideZ = -tmpTan.x;
+        const path = routes[climberBranch[i] === 0 ? 0 : 2].stations;
+        const f = t * (path.length - 1);
+        const a = path[Math.floor(f)], b = path[Math.ceil(f)];
+        const u = f % 1;
         const bob = Math.abs(Math.sin(elapsedTime * 4.5 + i)) * 0.16;
 
         posAttr.setXYZ(
           i,
-          tmpPt.x + sideX * climberLateral[i],
-          tmpPt.y + bob,
-          tmpPt.z + sideZ * climberLateral[i]
+          a.x + (b.x - a.x) * u + a.nx * climberLateral[i],
+          a.y + (b.y - a.y) * u + 0.85 + bob,
+          a.z + (b.z - a.z) * u + a.nz * climberLateral[i]
         );
       }
       posAttr.needsUpdate = true;
     }
 
-    // 5. 碧霞祠与玉皇顶袅袅上升香烟
+    // 5. 碧霞祠香炉
     for (let i = 0; i < incensePuffs.length; i++) {
       const p = incensePuffs[i];
       const life = (elapsedTime * 0.18 + p.offset) % 1.0;
