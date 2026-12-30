@@ -1,6 +1,11 @@
 # 岱岳雄魂 · 泰山 3D 全景交互数字山水 (Mount Tai 3D)
 
-[打开泰山 3D 在线游览](https://ironadd.github.io/taishan-3d/)
+**[在线游览 · Live tour ↗](https://ironadd.github.io/taishan-3d/)**　·　[山河入境 · Explore China in 3D](https://ironadd.github.io/)
+
+沿十八盘登南天门，经天街上玉皇顶，在日观峰等日出。<br>
+Climb the Eighteen Bends, pass beneath the stone arch of the South Heaven Gate and head east along Tianjie. Change the time of day to catch sunrise from Riguan Peak.
+
+[![泰山三维游览 · Mount Tai](https://raw.githubusercontent.com/ironadd/ironadd.github.io/main/assets/taishan.webp)](https://ironadd.github.io/taishan-3d/)
 
 沿十八盘上南天门，穿过券洞后向东逛天街。从天街可以去碧霞祠，也可以经过唐摩崖和五岳独尊登上玉皇顶。在五岳独尊附近向东转，就能前往日观峰的拱北石。
 
@@ -42,3 +47,21 @@ npm run dev
 ## 授权
 
 本项目的原创代码及程序生成内容采用 [MIT 许可证](./LICENSE)，可用于商业游戏、修改及再分发。分发本软件的副本或实质性部分时，请保留版权声明和许可声明。Three.js 以及页面引用的字体等第三方资源沿用各自的许可条款。
+
+## 下一站 · Where to next?
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="https://ironadd.github.io/huashan-3d/"><img width="235" src="https://raw.githubusercontent.com/ironadd/ironadd.github.io/main/assets/huashan.webp" alt="华山 · Mount Hua"><br><strong>华山</strong><br><sub>Mount Hua</sub></a><br><a href="https://github.com/ironadd/huashan-3d">源码 · Code</a></td>
+<td align="center" width="33%"><a href="https://ironadd.github.io/songshan-3d/"><img width="235" src="https://raw.githubusercontent.com/ironadd/ironadd.github.io/main/assets/songshan.webp" alt="嵩山 · Mount Song"><br><strong>嵩山</strong><br><sub>Mount Song</sub></a><br><a href="https://github.com/ironadd/songshan-3d">源码 · Code</a></td>
+<td align="center" width="33%"><a href="https://ironadd.github.io/nanyue-hengshan-3d/"><img width="235" src="https://raw.githubusercontent.com/ironadd/ironadd.github.io/main/assets/nanyue-hengshan.webp" alt="南岳衡山 · Mount Heng, Hunan"><br><strong>南岳衡山</strong><br><sub>Mount Heng, Hunan</sub></a><br><a href="https://github.com/ironadd/nanyue-hengshan-3d">源码 · Code</a></td>
+</tr>
+</table>
+
+**[山河入境 · 数字中国 3D 山河](https://ironadd.github.io/)**　·　[查找游线 · Find a route](https://ironadd.github.io/#routes)　·　[系列索引 · All 35 projects](https://github.com/ironadd/ironadd.github.io)
+
+---
+
+**[访问统计说明 · Privacy](https://ironadd.github.io/privacy.html)**　官方演示页只按日期和项目汇总浏览次数，不设置统计 Cookie。自行部署的副本不会上报。
+
+The official demo counts page views by day and project. No analytics cookies. Self-hosted copies do not report.
